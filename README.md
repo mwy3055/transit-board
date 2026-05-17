@@ -1,6 +1,6 @@
 # Transit Board
 
-A fresh Android app project for keeping favorite transit stops and routes close at hand.
+A fresh Kotlin + Jetpack Compose Android app for keeping favorite transit stops and routes close at hand.
 
 ## Build
 
