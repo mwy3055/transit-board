@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'TransitBoard'
-include ':app'
+rootProject.name = "TransitBoard"
+include(":app")
