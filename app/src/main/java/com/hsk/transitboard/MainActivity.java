@@ -1,4 +1,4 @@
-package com.hsk.busstopmanager;
+package com.hsk.transitboard;
 
 import android.app.Activity;
 import android.os.Bundle;
@@ -20,14 +20,14 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.rgb(248, 250, 252));
 
         TextView title = new TextView(this);
-        title.setText("Bus Stop Manager");
+        title.setText("Transit Board");
         title.setTextColor(Color.rgb(15, 23, 42));
         title.setTextSize(28);
         title.setGravity(Gravity.CENTER);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("새 안드로이드 프로젝트가 정상적으로 실행됩니다.");
+        subtitle.setText("Your favorite stops and routes, first.");
         subtitle.setTextColor(Color.rgb(71, 85, 105));
         subtitle.setTextSize(16);
         subtitle.setGravity(Gravity.CENTER);

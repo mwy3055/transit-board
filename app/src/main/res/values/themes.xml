@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.BusStopManager" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.TransitBoard" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">#F8FAFC</item>
         <item name="android:navigationBarColor">#F8FAFC</item>

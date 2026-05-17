@@ -1,6 +1,6 @@
-# Bus Stop Manager
+# Transit Board
 
-A fresh Android app project for managing bus stop workflows.
+A fresh Android app project for keeping favorite transit stops and routes close at hand.
 
 ## Build
 
