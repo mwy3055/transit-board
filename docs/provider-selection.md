@@ -9,6 +9,10 @@ from public transit providers such as Seoul bus APIs, GBIS, and TAGO.
 The primary provider selection key is the selected stop's provider identity, not
 the bus operator's region.
 
+Do not infer a provider from the raw stop ID format alone. Seoul ARS IDs and
+Gyeonggi display stop numbers can both look like five-digit numbers, such as
+`09168` or `07478`.
+
 ## Provider Priority
 
 When the user selects a stop and route, keep both display values and provider
@@ -39,6 +43,19 @@ number. Internally, the selected stop should preserve provider-specific IDs:
 
 The data layer should not infer provider IDs from arbitrary strings when the
 selection flow can preserve the source IDs directly.
+
+Treat `displayId` as a label, not as a globally meaningful identifier. If Naver
+Maps shows a five-digit stop number, the app still needs one of these extra
+signals before choosing a data provider:
+
+- provider/source metadata captured by the selection adapter
+- administrative area or city selected by the user
+- coordinates resolved to a region, then matched against a regional stop API
+- a regional stop-search result that returns the provider's canonical ID
+
+If only a five-digit display ID and route number are available, provider
+selection is ambiguous and should go through a resolver instead of calling a
+provider directly.
 
 ## Fallback Strategy
 
