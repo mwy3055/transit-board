@@ -81,3 +81,72 @@ Keep public query models provider-aware:
 
 This keeps Naver Maps integration, provider routing, and real-time arrival
 queries separate enough to evolve independently.
+
+## Viewport Stop Discovery
+
+Naver Maps should be treated as the map renderer, not the authoritative stop
+database. To show selectable bus stops on the map, Transit Board should fetch
+nearby stops from public providers and render its own markers on top of the map.
+
+Expected flow:
+
+1. Wait for the Naver Map camera to become idle.
+2. Read the current viewport bounds and zoom level.
+3. Skip discovery when the zoom level is too low.
+4. Resolve the viewport into likely administrative regions.
+5. Query provider-specific stop discovery APIs for the visible area.
+6. Normalize results into `TransitStopCandidate`.
+7. Deduplicate overlapping provider results.
+8. Render app-owned markers with provider metadata attached.
+9. On marker click, use the attached metadata to load routes and arrivals.
+
+Provider-specific discovery can use different spatial query strategies:
+
+- Seoul may need a city stop dataset/API plus app-side bounds filtering.
+- GBIS should use coordinate/radius search when available, then app-side bounds
+  filtering.
+- TAGO can use coordinate-nearby stop lookup as a national fallback, usually
+  after resolving candidate city codes from the viewport.
+
+The shared discovery contract should look roughly like this:
+
+```kotlin
+data class MapBounds(
+    val southWest: LatLng,
+    val northEast: LatLng,
+    val center: LatLng,
+)
+
+interface StopDiscoveryDataStore {
+    suspend fun findStops(bounds: MapBounds): List<TransitStopCandidate>
+}
+
+data class TransitStopCandidate(
+    val displayName: String,
+    val displayId: String,
+    val coordinate: LatLng,
+    val provider: TransitProvider,
+    val providerIds: ProviderStopIds,
+    val cityIds: ProviderCityIds,
+)
+```
+
+Discovery should be throttled and cached:
+
+- Query only on camera idle, not during every camera movement.
+- Reuse cached results by map tile/geohash or expanded bounds.
+- Refresh only when the viewport moves or zooms enough to matter.
+- Limit marker count by zoom level.
+- Prefer regional providers over TAGO when duplicate stops overlap.
+
+The intended long-term architecture is:
+
+```text
+Naver Map = map rendering and camera interaction
+Stop Discovery = visible stop candidates
+Provider Resolver = Seoul, GBIS, TAGO routing
+Arrival DataStore = real-time route/arrival lookup
+```
+
+The first implementation should probably target one region only: Seoul for
+Seoul API experiments, or GBIS for Pangyo/Gyeonggi experiments.
