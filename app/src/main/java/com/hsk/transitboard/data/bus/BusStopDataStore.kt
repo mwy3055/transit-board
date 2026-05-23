@@ -90,6 +90,8 @@ data class ApproachingBus(
     val latitude: Double?,
     val longitude: Double?,
     val routeType: String?,
+    val arrivalMessage: String? = null,
+    val estimatedArrivalSeconds: Int? = null,
 ) {
     init {
         require(currentStopId.isNotBlank()) { "currentStopId must not be blank." }
