@@ -71,7 +71,7 @@ class SeoulBusStopDataStoreTest {
         assertEquals(listOf(1, 3), result.vehicles.map { it.stopsAway })
 
         assertEquals("/api/rest/stationinfo/getRouteByStation", requests[0].url.encodedPath)
-        assertEquals("fake-service-key", requests[0].url.parameters["ServiceKey"])
+        assertEquals("fake-service-key", requests[0].url.parameters["serviceKey"])
         assertEquals("09168", requests[0].url.parameters["arsId"])
 
         assertEquals("/api/rest/arrive/getArrInfoByRouteAll", requests[1].url.encodedPath)

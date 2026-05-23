@@ -7,6 +7,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.ParserConfigurationException
 import org.w3c.dom.Element
 
 class SeoulBusStopDataStore(
@@ -159,7 +160,7 @@ class SeoulBusStopDataStore(
 
         return try {
             httpClient.get(url) {
-                parameter("ServiceKey", serviceKey)
+                parameter("serviceKey", serviceKey)
                 parameters.forEach { (key, value) ->
                     parameter(key, value)
                 }
@@ -178,9 +179,9 @@ class SeoulBusStopDataStore(
             DocumentBuilderFactory.newInstance()
                 .apply {
                     isNamespaceAware = false
-                    setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                    setFeature("http://xml.org/sax/features/external-general-entities", false)
-                    setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+                    setFeatureIfSupported("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    setFeatureIfSupported("http://xml.org/sax/features/external-general-entities", false)
+                    setFeatureIfSupported("http://xml.org/sax/features/external-parameter-entities", false)
                 }
                 .newDocumentBuilder()
                 .parse(xml.byteInputStream())
@@ -191,6 +192,18 @@ class SeoulBusStopDataStore(
                 cause = exception,
             )
         }
+
+    private fun DocumentBuilderFactory.setFeatureIfSupported(
+        name: String,
+        value: Boolean,
+    ) {
+        try {
+            setFeature(name, value)
+        } catch (_: ParserConfigurationException) {
+            // Android's XML parser support differs by API level. Keep parsing,
+            // while still applying the hardening flags that are available.
+        }
+    }
 
     private fun Element.toApproachingBuses(targetStopOrder: Int): List<ApproachingBus> =
         listOfNotNull(

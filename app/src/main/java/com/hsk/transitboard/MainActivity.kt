@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.ApproachingBus
 import com.hsk.transitboard.data.bus.BusApproachPositions
 import com.hsk.transitboard.data.bus.BusApproachQuery
+import com.hsk.transitboard.data.bus.BusStopDataException
 import com.hsk.transitboard.data.bus.BusStopDataStore
 import com.hsk.transitboard.data.bus.ProviderCityIds
 import com.hsk.transitboard.data.bus.ProviderStopIds
@@ -135,9 +136,21 @@ private fun ArrivalContent(positions: BusApproachPositions) {
 private fun ErrorContent(throwable: Throwable) {
     Text(
         modifier = Modifier.fillMaxWidth(),
-        text = "오류: ${throwable.message ?: throwable::class.java.simpleName}",
+        text = "오류: ${throwable.toDisplayMessage()}",
     )
 }
+
+private fun Throwable.toDisplayMessage(): String =
+    when (this) {
+        is BusStopDataException -> when (val currentReason = reason) {
+            is BusStopDataException.Reason.ApiRejected ->
+                "${currentReason.provider} API 오류 ${currentReason.code}: ${currentReason.providerMessage}"
+
+            else -> message ?: currentReason.toString()
+        }
+
+        else -> message ?: javaClass.simpleName
+    }
 
 private fun ApproachingBus.primaryMessage(): String =
     arrivalMessage ?: "도착 메시지 없음"
