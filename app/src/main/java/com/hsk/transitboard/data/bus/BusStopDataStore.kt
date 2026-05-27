@@ -8,6 +8,7 @@ data class BusApproachQuery(
     val city: TransitCity,
     val routeNumber: RouteNumber,
     val stop: TransitStopRef,
+    val providerRouteIds: ProviderRouteIds = ProviderRouteIds(),
     val maxVehicles: Int = DEFAULT_MAX_VEHICLES,
 ) {
     init {
@@ -62,6 +63,12 @@ data class ProviderStopIds(
     val seoulArsId: String? = null,
     val seoulStationId: String? = null,
     val gbisStationId: String? = null,
+)
+
+data class ProviderRouteIds(
+    val tagoRouteId: String? = null,
+    val seoulBusRouteId: String? = null,
+    val gbisRouteId: String? = null,
 )
 
 data class BusApproachPositions(
@@ -168,6 +175,7 @@ sealed interface ProviderBusApproachQuery {
     data class Seoul(
         val arsId: String?,
         val stationId: String?,
+        val busRouteId: String?,
         override val routeNumber: RouteNumber,
         override val maxVehicles: Int,
     ) : ProviderBusApproachQuery

@@ -15,16 +15,19 @@ import org.junit.jupiter.api.Test
 
 class SeoulBusStopDataStoreTest {
     @Test
-    fun `requests Seoul arrival data for route at stop`() = runTest {
+    fun `resolves Seoul route id from route number before requesting arrivals`() = runTest {
         val requests = mutableListOf<HttpRequestData>()
         val store = createStore(
             responses = listOf(
                 seoulResponse(
                     """
                     <itemList>
-                        <busRouteId>100100006</busRouteId>
+                        <busRouteId>204000060</busRouteId>
+                        <busRouteNm>104성남</busRouteNm>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>100100009</busRouteId>
                         <busRouteNm>104</busRouteNm>
-                        <seq>12</seq>
                     </itemList>
                     """.trimIndent(),
                 ),
@@ -62,7 +65,7 @@ class SeoulBusStopDataStoreTest {
         val result = store.getApproachingBuses(seoulQuery())
 
         assertEquals(BusDataProvider.SEOUL, result.provider)
-        assertEquals("100100006", result.providerRouteId)
+        assertEquals("100100009", result.providerRouteId)
         assertEquals(12, result.targetStopOrder)
         assertEquals("111000002", result.stop.providerIds.seoulStationId)
         assertEquals(listOf("1234", "5678"), result.vehicles.map { it.vehicleId })
@@ -70,12 +73,104 @@ class SeoulBusStopDataStoreTest {
         assertEquals(listOf(192, 541), result.vehicles.map { it.estimatedArrivalSeconds })
         assertEquals(listOf(1, 3), result.vehicles.map { it.stopsAway })
 
-        assertEquals("/api/rest/stationinfo/getRouteByStation", requests[0].url.encodedPath)
+        assertEquals("/api/rest/busRouteInfo/getBusRouteList", requests[0].url.encodedPath)
         assertEquals("fake-service-key", requests[0].url.parameters["serviceKey"])
-        assertEquals("09168", requests[0].url.parameters["arsId"])
+        assertEquals("104", requests[0].url.parameters["strSrch"])
 
         assertEquals("/api/rest/arrive/getArrInfoByRouteAll", requests[1].url.encodedPath)
-        assertEquals("100100006", requests[1].url.parameters["busRouteId"])
+        assertEquals("100100009", requests[1].url.parameters["busRouteId"])
+    }
+
+    @Test
+    fun `uses known Seoul route id without route lookup`() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <stId>111000002</stId>
+                        <stNm>Target</stNm>
+                        <staOrd>12</staOrd>
+                        <arrmsg1>soon</arrmsg1>
+                        <exps1>60</exps1>
+                        <vehId1>1234</vehId1>
+                        <stationNm1>Previous A</stationNm1>
+                        <sectOrd1>11</sectOrd1>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+            capturedRequests = requests,
+        )
+
+        val result = store.getApproachingBuses(
+            seoulQuery().copy(
+                providerRouteIds = ProviderRouteIds(seoulBusRouteId = "100100009"),
+            ),
+        )
+
+        assertEquals("100100009", result.providerRouteId)
+        assertEquals(1, requests.size)
+        assertEquals("/api/rest/arrive/getArrInfoByRouteAll", requests.single().url.encodedPath)
+        assertEquals("100100009", requests.single().url.parameters["busRouteId"])
+    }
+
+    @Test
+    fun `throws RouteNotFound when route lookup has no exact route number match`() {
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <busRouteId>204000060</busRouteId>
+                        <busRouteNm>104성남</busRouteNm>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val exception = assertThrows(BusStopDataException::class.java) {
+            runTest {
+                store.getApproachingBuses(seoulQuery())
+            }
+        }
+
+        assertInstanceOf(BusStopDataException.Reason.RouteNotFound::class.java, exception.reason)
+    }
+
+    @Test
+    fun `throws AmbiguousRoute when route lookup has multiple exact route ids`() {
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <busRouteId>100100009</busRouteId>
+                        <busRouteNm>104</busRouteNm>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>100100010</busRouteId>
+                        <busRouteNm>104</busRouteNm>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val exception = assertThrows(BusStopDataException::class.java) {
+            runTest {
+                store.getApproachingBuses(seoulQuery())
+            }
+        }
+
+        val reason = assertInstanceOf(
+            BusStopDataException.Reason.AmbiguousRoute::class.java,
+            exception.reason,
+        )
+        assertEquals(listOf("100100009", "100100010"), reason.candidateRouteIds)
     }
 
     @Test

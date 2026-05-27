@@ -25,9 +25,16 @@ class SeoulBusStopDataStore(
         val resolved = query.toSeoulQuery()
         val arsId = resolved.arsId
             ?: throw missingProviderId("stop.providerIds.seoulArsId")
-        val route = findRouteAtStop(arsId, resolved.routeNumber)
+        val route = resolved.busRouteId
+            ?.let { busRouteId ->
+                SeoulRoute(
+                    busRouteId = busRouteId,
+                    busRouteName = resolved.routeNumber.value,
+                )
+            }
+            ?: findRouteByNumber(resolved.routeNumber)
         val arrival = findArrivalForStop(route.busRouteId, arsId)
-        val targetStopOrder = arrival.int("staOrd") ?: route.sequence ?: 1
+        val targetStopOrder = arrival.int("staOrd") ?: 1
 
         return BusApproachPositions(
             provider = PROVIDER,
@@ -58,28 +65,25 @@ class SeoulBusStopDataStore(
         return ProviderBusApproachQuery.Seoul(
             arsId = arsId,
             stationId = stop.providerIds.seoulStationId,
+            busRouteId = providerRouteIds.seoulBusRouteId?.takeIf(String::isNotBlank),
             routeNumber = routeNumber,
             maxVehicles = limitedVehicleCount,
         )
     }
 
-    private suspend fun findRouteAtStop(
-        arsId: String,
-        routeNumber: RouteNumber,
-    ): SeoulRouteAtStop {
+    private suspend fun findRouteByNumber(routeNumber: RouteNumber): SeoulRoute {
         val items = requestItems(
-            endpoint = "stationinfo/getRouteByStation",
-            parameters = mapOf("arsId" to arsId),
+            endpoint = "busRouteInfo/getBusRouteList",
+            parameters = mapOf("strSrch" to routeNumber.value),
         )
         val matches = items
             .mapNotNull { item ->
                 val busRouteId = item.text("busRouteId") ?: return@mapNotNull null
                 val busRouteName = item.text("busRouteNm") ?: return@mapNotNull null
 
-                SeoulRouteAtStop(
+                SeoulRoute(
                     busRouteId = busRouteId,
                     busRouteName = busRouteName,
-                    sequence = item.int("seq"),
                 )
             }
             .filter { it.busRouteName.trim() == routeNumber.value.trim() }
@@ -91,7 +95,7 @@ class SeoulBusStopDataStore(
                     provider = PROVIDER,
                     routeNumber = routeNumber.value,
                 ),
-                message = "Seoul route ${routeNumber.value} was not found at stop $arsId.",
+                message = "Seoul route ${routeNumber.value} was not found.",
             )
 
             1 -> matches.single()
@@ -264,10 +268,9 @@ class SeoulBusStopDataStore(
             message = "Seoul requires $fieldName.",
         )
 
-    private data class SeoulRouteAtStop(
+    private data class SeoulRoute(
         val busRouteId: String,
         val busRouteName: String,
-        val sequence: Int?,
     )
 
     companion object {
