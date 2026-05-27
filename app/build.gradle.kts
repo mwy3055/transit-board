@@ -34,6 +34,11 @@ android {
             "PUBLIC_DATA_SERVICE_KEY",
             localProperties.getProperty("PUBLIC_DATA_SERVICE_KEY", "").toBuildConfigString(),
         )
+        buildConfigField(
+            "String",
+            "SEOUL_BUS_SERVICE_KEY",
+            localProperties.getProperty("SEOUL_BUS_SERVICE_KEY", "").toBuildConfigString(),
+        )
     }
 
     buildFeatures {

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.ApproachingBus
 import com.hsk.transitboard.data.bus.BusApproachPositions
 import com.hsk.transitboard.data.bus.BusApproachQuery
+import com.hsk.transitboard.data.bus.BusDataProvider
 import com.hsk.transitboard.data.bus.BusStopDataException
 import com.hsk.transitboard.data.bus.BusStopDataStore
 import com.hsk.transitboard.data.bus.ProviderCityIds
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val dataStore = BuildConfig.PUBLIC_DATA_SERVICE_KEY
+        val dataStore = BuildConfig.SEOUL_BUS_SERVICE_KEY
             .takeIf(String::isNotBlank)
             ?.let(::SeoulBusStopDataStore)
 
@@ -74,7 +75,9 @@ private fun TransitBoardHome(dataStore: BusStopDataStore?) {
     LaunchedEffect(refreshCount) {
         if (dataStore == null) {
             state = BusArrivalUiState.Failed(
-                IllegalStateException("PUBLIC_DATA_SERVICE_KEY is empty."),
+                IllegalStateException(
+                    "SEOUL_BUS_SERVICE_KEY가 비어 있습니다. local.properties에 ws.bus.go.kr 접근 권한이 있는 서울 버스 API 키를 추가하세요.",
+                ),
             )
             return@LaunchedEffect
         }
@@ -144,7 +147,14 @@ private fun Throwable.toDisplayMessage(): String =
     when (this) {
         is BusStopDataException -> when (val currentReason = reason) {
             is BusStopDataException.Reason.ApiRejected ->
-                "${currentReason.provider} API 오류 ${currentReason.code}: ${currentReason.providerMessage}"
+                if (
+                    currentReason.provider == BusDataProvider.SEOUL &&
+                    currentReason.code == SEOUL_AUTH_FAILURE_CODE
+                ) {
+                    "서울 버스 API 키 인증 실패: local.properties의 SEOUL_BUS_SERVICE_KEY에 ws.bus.go.kr 접근 권한이 있는 키를 설정하세요. (${currentReason.providerMessage})"
+                } else {
+                    "${currentReason.provider} API 오류 ${currentReason.code}: ${currentReason.providerMessage}"
+                }
 
             else -> message ?: currentReason.toString()
         }
@@ -154,6 +164,8 @@ private fun Throwable.toDisplayMessage(): String =
 
 private fun ApproachingBus.primaryMessage(): String =
     arrivalMessage ?: "도착 메시지 없음"
+
+private const val SEOUL_AUTH_FAILURE_CODE = "7"
 
 private fun Int.formatSeconds(): String {
     val minutes = this / 60
@@ -194,7 +206,7 @@ private fun TransitBoardHomePreview() {
                 city = Seoul104AtStop09168Query.city,
                 routeNumber = Seoul104AtStop09168Query.routeNumber,
                 stop = Seoul104AtStop09168Query.stop,
-                providerRouteId = "100100006",
+                providerRouteId = "100100009",
                 targetStopOrder = 12,
                 vehicles = listOf(
                     ApproachingBus(
