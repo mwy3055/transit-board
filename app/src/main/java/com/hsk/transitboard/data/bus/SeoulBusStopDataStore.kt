@@ -25,15 +25,9 @@ class SeoulBusStopDataStore(
         val resolved = query.toSeoulQuery()
         val arsId = resolved.arsId
             ?: throw missingProviderId("stop.providerIds.seoulArsId")
-        val route = resolved.busRouteId
-            ?.let { busRouteId ->
-                SeoulRoute(
-                    busRouteId = busRouteId,
-                    busRouteName = resolved.routeNumber.value,
-                )
-            }
-            ?: findRouteByNumber(resolved.routeNumber)
-        val arrival = findArrivalForStop(route.busRouteId, arsId)
+        val busRouteId = resolved.busRouteId
+            ?: throw missingProviderId("providerRouteIds.seoulBusRouteId")
+        val arrival = findArrivalForStop(busRouteId, arsId)
         val targetStopOrder = arrival.int("staOrd") ?: 1
 
         return BusApproachPositions(
@@ -46,7 +40,7 @@ class SeoulBusStopDataStore(
                     seoulStationId = query.stop.providerIds.seoulStationId ?: arrival.text("stId"),
                 ),
             ),
-            providerRouteId = route.busRouteId,
+            providerRouteId = busRouteId,
             targetStopOrder = targetStopOrder,
             vehicles = arrival.toApproachingBuses(targetStopOrder)
                 .take(resolved.maxVehicles.coerceIn(1, BusApproachQuery.MAX_SUPPORTED_VEHICLES)),
@@ -69,46 +63,6 @@ class SeoulBusStopDataStore(
             routeNumber = routeNumber,
             maxVehicles = limitedVehicleCount,
         )
-    }
-
-    private suspend fun findRouteByNumber(routeNumber: RouteNumber): SeoulRoute {
-        val items = requestItems(
-            endpoint = "busRouteInfo/getBusRouteList",
-            parameters = mapOf("strSrch" to routeNumber.value),
-        )
-        val matches = items
-            .mapNotNull { item ->
-                val busRouteId = item.text("busRouteId") ?: return@mapNotNull null
-                val busRouteName = item.text("busRouteNm") ?: return@mapNotNull null
-
-                SeoulRoute(
-                    busRouteId = busRouteId,
-                    busRouteName = busRouteName,
-                )
-            }
-            .filter { it.busRouteName.trim() == routeNumber.value.trim() }
-            .distinctBy { it.busRouteId }
-
-        return when (matches.size) {
-            0 -> throw BusStopDataException(
-                reason = BusStopDataException.Reason.RouteNotFound(
-                    provider = PROVIDER,
-                    routeNumber = routeNumber.value,
-                ),
-                message = "Seoul route ${routeNumber.value} was not found.",
-            )
-
-            1 -> matches.single()
-
-            else -> throw BusStopDataException(
-                reason = BusStopDataException.Reason.AmbiguousRoute(
-                    provider = PROVIDER,
-                    routeNumber = routeNumber.value,
-                    candidateRouteIds = matches.map { it.busRouteId },
-                ),
-                message = "Seoul returned multiple exact matches for route number ${routeNumber.value}.",
-            )
-        }
     }
 
     private suspend fun findArrivalForStop(
@@ -267,11 +221,6 @@ class SeoulBusStopDataStore(
             ),
             message = "Seoul requires $fieldName.",
         )
-
-    private data class SeoulRoute(
-        val busRouteId: String,
-        val busRouteName: String,
-    )
 
     companion object {
         private val PROVIDER = BusDataProvider.SEOUL
