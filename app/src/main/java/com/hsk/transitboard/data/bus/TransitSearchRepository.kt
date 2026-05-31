@@ -30,8 +30,9 @@ data class TransitStopCandidate(
 }
 
 data class TransitRouteStopPair(
-    val city: TransitCity,
+    val stopCity: TransitCity,
     val stop: TransitStopRef,
+    val routeCity: TransitCity,
     val route: TransitRouteRef,
 )
 

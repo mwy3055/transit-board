@@ -16,6 +16,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -58,6 +59,10 @@ kotlin {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
@@ -68,8 +73,11 @@ dependencies {
 
     implementation(libs.bundles.compose)
     implementation(libs.bundles.ktor)
+    implementation(libs.room.runtime)
 
     debugImplementation(libs.bundles.compose.debug)
+
+    ksp(libs.room.compiler)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)

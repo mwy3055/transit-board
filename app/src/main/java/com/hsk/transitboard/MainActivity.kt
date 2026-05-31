@@ -1,5 +1,6 @@
 package com.hsk.transitboard
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,14 +42,18 @@ import com.hsk.transitboard.data.bus.BusDataProvider
 import com.hsk.transitboard.data.bus.BusRouteArrival
 import com.hsk.transitboard.data.bus.BusStopDataException
 import com.hsk.transitboard.data.bus.DefaultBusArrivalRepository
+import com.hsk.transitboard.data.bus.DefaultSavedTransitPairRepository
 import com.hsk.transitboard.data.bus.FakeTransitSearchRepository
 import com.hsk.transitboard.data.bus.ProviderCityIds
 import com.hsk.transitboard.data.bus.ProviderRouteIds
 import com.hsk.transitboard.data.bus.ProviderStopIds
 import com.hsk.transitboard.data.bus.RouteNumber
+import com.hsk.transitboard.data.bus.SavedTransitPairRepository
+import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import com.hsk.transitboard.data.bus.SeoulBusStopDataStore
 import com.hsk.transitboard.data.bus.TagoBusStopDataStore
 import com.hsk.transitboard.data.bus.TransitCity
+import com.hsk.transitboard.data.bus.TransitBoardDatabase
 import com.hsk.transitboard.data.bus.TransitRouteCandidate
 import com.hsk.transitboard.data.bus.TransitRouteRef
 import com.hsk.transitboard.data.bus.TransitRouteStopPair
@@ -66,11 +72,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val arrivalRepository = remember { LazyBusArrivalRepository(::createArrivalRepository) }
             val searchRepository = remember { FakeTransitSearchRepository() }
+            val savedPairRepository = remember {
+                createSavedTransitPairRepository(applicationContext)
+            }
 
             TransitBoardTheme {
                 TransitBoardHome(
                     arrivalRepository = arrivalRepository,
                     searchRepository = searchRepository,
+                    savedPairRepository = savedPairRepository,
                 )
             }
         }
@@ -85,6 +95,11 @@ private fun createArrivalRepository(): BusArrivalRepository =
         tagoDataStore = BuildConfig.PUBLIC_DATA_SERVICE_KEY
             .takeIf(String::isNotBlank)
             ?.let(::TagoBusStopDataStore),
+    )
+
+private fun createSavedTransitPairRepository(context: Context): SavedTransitPairRepository =
+    DefaultSavedTransitPairRepository(
+        dao = TransitBoardDatabase.getInstance(context).savedTransitPairDao(),
     )
 
 @Composable
@@ -102,13 +117,14 @@ private fun TransitBoardTheme(content: @Composable () -> Unit) {
 private fun TransitBoardHome(
     arrivalRepository: BusArrivalRepository,
     searchRepository: TransitSearchRepository,
+    savedPairRepository: SavedTransitPairRepository,
 ) {
     val scope = rememberCoroutineScope()
     var searchText by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf(TransitSearchResults.Empty) }
     var routePicker by remember { mutableStateOf<RouteStopPickerState?>(null) }
     var stopPicker by remember { mutableStateOf<StopRoutePickerState?>(null) }
-    var selectedPairs by remember { mutableStateOf(emptyList<TransitRouteStopPair>()) }
+    val selectedPairs by savedPairRepository.observePairs().collectAsState(initial = emptyList())
     var refreshCount by remember { mutableIntStateOf(0) }
     var arrivalState by remember { mutableStateOf<ArrivalBoardsUiState>(ArrivalBoardsUiState.Idle) }
 
@@ -130,7 +146,7 @@ private fun TransitBoardHome(
         arrivalState = runCatching {
             withContext(Dispatchers.IO) {
                 selectedPairs
-                    .groupBy { it.city to it.stop }
+                    .groupBy { it.stopCity to it.stop }
                     .map { (key, pairs) ->
                         arrivalRepository.getArrivals(
                             BusArrivalQuery(
@@ -149,13 +165,15 @@ private fun TransitBoardHome(
     }
 
     fun addPair(pair: TransitRouteStopPair) {
-        if (selectedPairs.none { it.samePair(pair) }) {
-            selectedPairs = selectedPairs + pair
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                savedPairRepository.upsertPair(pair)
+            }
+            searchText = ""
+            searchResults = TransitSearchResults.Empty
+            routePicker = null
+            stopPicker = null
         }
-        searchText = ""
-        searchResults = TransitSearchResults.Empty
-        routePicker = null
-        stopPicker = null
     }
 
     Column(
@@ -213,8 +231,9 @@ private fun TransitBoardHome(
                 onStopSelected = { stop ->
                     addPair(
                         TransitRouteStopPair(
-                            city = picker.route.city,
+                            stopCity = stop.city,
                             stop = stop.stop,
+                            routeCity = picker.route.city,
                             route = picker.route.route,
                         ),
                     )
@@ -228,8 +247,9 @@ private fun TransitBoardHome(
                 onRouteSelected = { route ->
                     addPair(
                         TransitRouteStopPair(
-                            city = picker.stop.city,
+                            stopCity = picker.stop.city,
                             stop = picker.stop.stop,
+                            routeCity = route.city,
                             route = route.route,
                         ),
                     )
@@ -241,7 +261,11 @@ private fun TransitBoardHome(
         SelectedPairsContent(
             pairs = selectedPairs,
             onRemove = { pair ->
-                selectedPairs = selectedPairs.filterNot { it.samePair(pair) }
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        savedPairRepository.deletePair(pair.id)
+                    }
+                }
             },
         )
 
@@ -363,8 +387,8 @@ private fun StopRoutePickerContent(
 
 @Composable
 private fun SelectedPairsContent(
-    pairs: List<TransitRouteStopPair>,
-    onRemove: (TransitRouteStopPair) -> Unit,
+    pairs: List<SavedTransitRouteStopPair>,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = "추가한 항목", style = MaterialTheme.typography.titleMedium)
@@ -375,8 +399,11 @@ private fun SelectedPairsContent(
 
         pairs.forEach { pair ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text = "${pair.route.routeNumber.value}번")
-                Text(text = "${pair.stop.displayName ?: pair.stop.displayId} (${pair.stop.displayId})")
+                Text(text = "${pair.route.routeNumber.value}번 (${pair.routeCity.displayName})")
+                Text(
+                    text = "${pair.stop.displayName ?: pair.stop.displayId} " +
+                        "(${pair.stop.displayId}, ${pair.stopCity.displayName})",
+                )
                 Button(onClick = { onRemove(pair) }) {
                     Text(text = "삭제")
                 }
@@ -495,11 +522,6 @@ private fun Throwable.toDisplayMessage(): String =
 private fun ApproachingBus.primaryMessage(): String =
     arrivalMessage ?: "도착 메시지 없음"
 
-private fun TransitRouteStopPair.samePair(other: TransitRouteStopPair): Boolean =
-    city == other.city &&
-        stop.displayId == other.stop.displayId &&
-        route.routeNumber == other.route.routeNumber
-
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
 
 private fun Int.formatSeconds(): String {
@@ -549,7 +571,7 @@ private fun TransitBoardHomePreview() {
             Text(text = "정류장과 노선 추가")
             Text(text = "예: 104, 09168, 삼양")
             SelectedPairsContent(
-                pairs = listOf(PreviewPair),
+                pairs = listOf(PreviewSavedPair),
                 onRemove = {},
             )
             ArrivalBoardContent(PreviewArrivalBoard)
@@ -575,9 +597,21 @@ private val PreviewRoute = TransitRouteRef(
 )
 
 private val PreviewPair = TransitRouteStopPair(
-    city = PreviewCity,
+    stopCity = PreviewCity,
     stop = PreviewStop,
+    routeCity = PreviewCity,
     route = PreviewRoute,
+)
+
+private val PreviewSavedPair = SavedTransitRouteStopPair(
+    id = 1L,
+    stopCity = PreviewPair.stopCity,
+    stop = PreviewPair.stop,
+    routeCity = PreviewPair.routeCity,
+    route = PreviewPair.route,
+    sortOrder = 0,
+    createdAtMillis = 0L,
+    updatedAtMillis = 0L,
 )
 
 private val PreviewArrivalBoard = BusArrivalBoard(
