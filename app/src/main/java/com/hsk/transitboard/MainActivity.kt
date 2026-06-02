@@ -51,6 +51,7 @@ import com.hsk.transitboard.data.bus.RouteNumber
 import com.hsk.transitboard.data.bus.SavedTransitPairRepository
 import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import com.hsk.transitboard.data.bus.SeoulBusStopDataStore
+import com.hsk.transitboard.data.bus.SeoulTransitSearchRepository
 import com.hsk.transitboard.data.bus.TagoBusStopDataStore
 import com.hsk.transitboard.data.bus.TransitCity
 import com.hsk.transitboard.data.bus.TransitBoardDatabase
@@ -62,6 +63,7 @@ import com.hsk.transitboard.data.bus.TransitSearchResults
 import com.hsk.transitboard.data.bus.TransitStopCandidate
 import com.hsk.transitboard.data.bus.TransitStopRef
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -71,7 +73,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val arrivalRepository = remember { LazyBusArrivalRepository(::createArrivalRepository) }
-            val searchRepository = remember { FakeTransitSearchRepository() }
+            val searchRepository = remember { createTransitSearchRepository() }
             val savedPairRepository = remember {
                 createSavedTransitPairRepository(applicationContext)
             }
@@ -96,6 +98,12 @@ private fun createArrivalRepository(): BusArrivalRepository =
             .takeIf(String::isNotBlank)
             ?.let(::TagoBusStopDataStore),
     )
+
+private fun createTransitSearchRepository(): TransitSearchRepository =
+    BuildConfig.SEOUL_BUS_SERVICE_KEY
+        .takeIf(String::isNotBlank)
+        ?.let(::SeoulTransitSearchRepository)
+        ?: FakeTransitSearchRepository()
 
 private fun createSavedTransitPairRepository(context: Context): SavedTransitPairRepository =
     DefaultSavedTransitPairRepository(
@@ -122,6 +130,7 @@ private fun TransitBoardHome(
     val scope = rememberCoroutineScope()
     var searchText by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf(TransitSearchResults.Empty) }
+    var searchErrorMessage by remember { mutableStateOf<String?>(null) }
     var routePicker by remember { mutableStateOf<RouteStopPickerState?>(null) }
     var stopPicker by remember { mutableStateOf<StopRoutePickerState?>(null) }
     val selectedPairs by savedPairRepository.observePairs().collectAsState(initial = emptyList())
@@ -129,9 +138,29 @@ private fun TransitBoardHome(
     var arrivalState by remember { mutableStateOf<ArrivalBoardsUiState>(ArrivalBoardsUiState.Idle) }
 
     LaunchedEffect(searchText) {
-        searchResults = withContext(Dispatchers.IO) {
-            searchRepository.search(searchText)
+        if (searchText.isBlank()) {
+            searchResults = TransitSearchResults.Empty
+            searchErrorMessage = null
+            routePicker = null
+            stopPicker = null
+            return@LaunchedEffect
         }
+
+        delay(SEARCH_DEBOUNCE_MILLIS)
+        runCatching {
+            withContext(Dispatchers.IO) {
+                searchRepository.search(searchText)
+            }
+        }.fold(
+            onSuccess = {
+                searchResults = it
+                searchErrorMessage = null
+            },
+            onFailure = {
+                searchResults = TransitSearchResults.Empty
+                searchErrorMessage = it.toDisplayMessage()
+            },
+        )
         routePicker = null
         stopPicker = null
     }
@@ -171,6 +200,7 @@ private fun TransitBoardHome(
             }
             searchText = ""
             searchResults = TransitSearchResults.Empty
+            searchErrorMessage = null
             routePicker = null
             stopPicker = null
         }
@@ -196,31 +226,55 @@ private fun TransitBoardHome(
         )
 
         SearchHelpText(searchText = searchText)
+        searchErrorMessage?.let { message ->
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         SearchResultsContent(
             searchText = searchText,
             results = searchResults,
             onRouteSelected = { route ->
                 scope.launch {
-                    val stops = withContext(Dispatchers.IO) {
-                        searchRepository.getStopsForRoute(route)
-                    }
-                    routePicker = RouteStopPickerState(
-                        route = route,
-                        stops = stops,
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            searchRepository.getStopsForRoute(route)
+                        }
+                    }.fold(
+                        onSuccess = { stops ->
+                            searchErrorMessage = null
+                            routePicker = RouteStopPickerState(
+                                route = route,
+                                stops = stops,
+                            )
+                            stopPicker = null
+                        },
+                        onFailure = {
+                            searchErrorMessage = it.toDisplayMessage()
+                        },
                     )
-                    stopPicker = null
                 }
             },
             onStopSelected = { stop ->
                 scope.launch {
-                    val routes = withContext(Dispatchers.IO) {
-                        searchRepository.getRoutesForStop(stop)
-                    }
-                    stopPicker = StopRoutePickerState(
-                        stop = stop,
-                        routes = routes,
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            searchRepository.getRoutesForStop(stop)
+                        }
+                    }.fold(
+                        onSuccess = { routes ->
+                            searchErrorMessage = null
+                            stopPicker = StopRoutePickerState(
+                                stop = stop,
+                                routes = routes,
+                            )
+                            routePicker = null
+                        },
+                        onFailure = {
+                            searchErrorMessage = it.toDisplayMessage()
+                        },
                     )
-                    routePicker = null
                 }
             },
         )
@@ -523,6 +577,7 @@ private fun ApproachingBus.primaryMessage(): String =
     arrivalMessage ?: "도착 메시지 없음"
 
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
+private const val SEARCH_DEBOUNCE_MILLIS = 300L
 
 private fun Int.formatSeconds(): String {
     val minutes = this / 60

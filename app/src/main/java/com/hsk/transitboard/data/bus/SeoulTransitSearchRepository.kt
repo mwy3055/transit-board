@@ -1,0 +1,306 @@
+package com.hsk.transitboard.data.bus
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.statement.bodyAsText
+import java.io.IOException
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.ParserConfigurationException
+import org.w3c.dom.Element
+
+class SeoulTransitSearchRepository(
+    private val serviceKey: String,
+    private val httpClient: HttpClient = createDefaultHttpClient(),
+    private val baseUrl: String = DEFAULT_BASE_URL,
+) : TransitSearchRepository {
+    init {
+        require(serviceKey.isNotBlank()) { "serviceKey must not be blank." }
+        require(baseUrl.isNotBlank()) { "baseUrl must not be blank." }
+    }
+
+    override suspend fun search(input: String): TransitSearchResults {
+        val query = input.trim()
+        if (query.isBlank()) {
+            return TransitSearchResults.Empty
+        }
+
+        return TransitSearchResults(
+            routes = searchRoutes(query),
+            stops = searchStops(query),
+        )
+    }
+
+    override suspend fun getStopsForRoute(route: TransitRouteCandidate): List<TransitStopCandidate> {
+        val busRouteId = route.route.providerIds.seoulBusRouteId?.takeIf(String::isNotBlank)
+            ?: return emptyList()
+
+        return requestItems(
+            endpoint = "busRouteInfo/getStaionByRoute",
+            parameters = mapOf("busRouteId" to busRouteId),
+        ).mapNotNull { item -> item.toStopCandidate() }
+            .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
+    }
+
+    override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> {
+        val arsId = stop.stop.providerIds.seoulArsId?.takeIf(String::isNotBlank)
+            ?: stop.stop.displayId.takeIf(String::isNotBlank)
+            ?: return emptyList()
+
+        return requestItems(
+            endpoint = "stationinfo/getStationByUid",
+            parameters = mapOf("arsId" to arsId),
+        ).mapNotNull { item -> item.toRouteCandidateFromStation() }
+            .distinctBy { it.route.providerIds.seoulBusRouteId ?: it.route.routeNumber.value }
+    }
+
+    private suspend fun searchRoutes(query: String): List<TransitRouteCandidate> =
+        requestItems(
+            endpoint = "busRouteInfo/getBusRouteList",
+            parameters = mapOf("strSrch" to query.normalizedRouteQuery()),
+        ).mapNotNull { item -> item.toRouteCandidateFromRouteSearch() }
+            .distinctBy { it.route.providerIds.seoulBusRouteId ?: it.route.routeNumber.value }
+
+    private suspend fun searchStops(query: String): List<TransitStopCandidate> =
+        when {
+            query.all(Char::isDigit) && query.length >= SEOUL_ARS_ID_LENGTH ->
+                requestItems(
+                    endpoint = "stationinfo/getStationByUid",
+                    parameters = mapOf("arsId" to query),
+                ).mapNotNull { item -> item.toStopCandidateFromStationUid() }
+                    .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
+
+            query.all(Char::isDigit) -> emptyList()
+
+            else ->
+                requestItems(
+                    endpoint = "stationinfo/getStationByName",
+                    parameters = mapOf("stSrch" to query),
+                ).mapNotNull { item -> item.toStopCandidateFromStationName() }
+                    .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
+        }
+
+    private suspend fun requestItems(
+        endpoint: String,
+        parameters: Map<String, String>,
+    ): List<Element> {
+        val document = parseDocument(request(endpoint, parameters))
+        val headerCode = document.documentElement.text("headerCd")
+            ?: throw parseFailure("Seoul search response does not contain headerCd.")
+        val headerMessage = document.documentElement.text("headerMsg") ?: ""
+
+        if (headerCode == NO_RESULT_CODE) {
+            return emptyList()
+        }
+
+        if (headerCode != SUCCESS_CODE) {
+            throw BusStopDataException(
+                reason = BusStopDataException.Reason.ApiRejected(
+                    provider = PROVIDER,
+                    code = headerCode,
+                    providerMessage = headerMessage,
+                ),
+                message = "Seoul search rejected the request: $headerCode $headerMessage",
+            )
+        }
+
+        val nodes = document.getElementsByTagName("itemList")
+        return List(nodes.length) { index -> nodes.item(index) }
+            .filterIsInstance<Element>()
+    }
+
+    private suspend fun request(
+        endpoint: String,
+        parameters: Map<String, String>,
+    ): String {
+        val url = "${baseUrl.trimEnd('/')}/$endpoint"
+
+        return try {
+            httpClient.get(url) {
+                parameter("serviceKey", serviceKey)
+                parameters.forEach { (key, value) ->
+                    parameter(key, value)
+                }
+            }.bodyAsText()
+        } catch (exception: IOException) {
+            throw BusStopDataException(
+                reason = BusStopDataException.Reason.Network(PROVIDER),
+                message = "Seoul search network request failed.",
+                cause = exception,
+            )
+        }
+    }
+
+    private fun Element.toRouteCandidateFromRouteSearch(): TransitRouteCandidate? {
+        val busRouteId = text("busRouteId") ?: return null
+        val routeNumber = text("busRouteNm") ?: text("busRouteAbrv") ?: return null
+        val start = text("stStationNm")
+        val end = text("edStationNm")
+        return routeCandidate(
+            routeNumber = routeNumber,
+            busRouteId = busRouteId,
+            displayName = buildRouteDisplayName(routeNumber, start, end),
+        )
+    }
+
+    private fun Element.toRouteCandidateFromStation(): TransitRouteCandidate? {
+        val busRouteId = text("busRouteId") ?: return null
+        val routeNumber = text("rtNm") ?: text("busRouteAbrv") ?: return null
+        val direction = text("adirection")
+        return routeCandidate(
+            routeNumber = routeNumber,
+            busRouteId = busRouteId,
+            displayName = buildRouteDisplayName(routeNumber, null, direction),
+        )
+    }
+
+    private fun Element.toStopCandidate(): TransitStopCandidate? {
+        val arsId = text("arsId") ?: text("stationNo") ?: return null
+        val stationId = text("station")
+        val name = text("stationNm")
+        return stopCandidate(
+            arsId = arsId,
+            stationId = stationId,
+            name = name,
+        )
+    }
+
+    private fun Element.toStopCandidateFromStationName(): TransitStopCandidate? {
+        val arsId = text("arsId") ?: return null
+        val stationId = text("stId")
+        val name = text("stNm")
+        return stopCandidate(
+            arsId = arsId,
+            stationId = stationId,
+            name = name,
+        )
+    }
+
+    private fun Element.toStopCandidateFromStationUid(): TransitStopCandidate? {
+        val arsId = text("arsId") ?: return null
+        val stationId = text("stId")
+        val name = text("stNm")
+        return stopCandidate(
+            arsId = arsId,
+            stationId = stationId,
+            name = name,
+        )
+    }
+
+    private fun routeCandidate(
+        routeNumber: String,
+        busRouteId: String,
+        displayName: String,
+    ): TransitRouteCandidate =
+        TransitRouteCandidate(
+            city = SEOUL_CITY,
+            route = TransitRouteRef(
+                routeNumber = RouteNumber(routeNumber),
+                providerIds = ProviderRouteIds(seoulBusRouteId = busRouteId),
+            ),
+            displayName = displayName,
+        )
+
+    private fun stopCandidate(
+        arsId: String,
+        stationId: String?,
+        name: String?,
+    ): TransitStopCandidate =
+        TransitStopCandidate(
+            city = SEOUL_CITY,
+            stop = TransitStopRef(
+                displayId = arsId,
+                displayName = name,
+                providerIds = ProviderStopIds(
+                    seoulArsId = arsId,
+                    seoulStationId = stationId,
+                ),
+            ),
+        )
+
+    private fun buildRouteDisplayName(
+        routeNumber: String,
+        start: String?,
+        end: String?,
+    ): String =
+        if (start.hasText() && end.hasText()) {
+            "$routeNumber ($start -> $end)"
+        } else if (end.hasText()) {
+            "$routeNumber ($end)"
+        } else {
+            "${routeNumber}번"
+        }
+
+    private fun parseDocument(xml: String) =
+        try {
+            DocumentBuilderFactory.newInstance()
+                .apply {
+                    isNamespaceAware = false
+                    setFeatureIfSupported("http://apache.org/xml/features/disallow-doctype-decl", true)
+                    setFeatureIfSupported("http://xml.org/sax/features/external-general-entities", false)
+                    setFeatureIfSupported("http://xml.org/sax/features/external-parameter-entities", false)
+                }
+                .newDocumentBuilder()
+                .parse(xml.byteInputStream())
+        } catch (exception: Exception) {
+            throw BusStopDataException(
+                reason = BusStopDataException.Reason.Parse(PROVIDER),
+                message = "Seoul search response could not be parsed.",
+                cause = exception,
+            )
+        }
+
+    private fun DocumentBuilderFactory.setFeatureIfSupported(
+        name: String,
+        value: Boolean,
+    ) {
+        try {
+            setFeature(name, value)
+        } catch (_: ParserConfigurationException) {
+            // Android's XML parser support differs by API level.
+        }
+    }
+
+    private fun Element.text(tagName: String): String? =
+        getElementsByTagName(tagName)
+            .item(0)
+            ?.textContent
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+
+    private fun parseFailure(message: String): BusStopDataException =
+        BusStopDataException(
+            reason = BusStopDataException.Reason.Parse(PROVIDER),
+            message = message,
+        )
+
+    private fun String.normalizedRouteQuery(): String =
+        if (all(Char::isDigit)) {
+            trimStart('0').ifBlank { this }
+        } else {
+            this
+        }
+
+    private fun String?.hasText(): Boolean =
+        !isNullOrBlank()
+
+    companion object {
+        private val PROVIDER = BusDataProvider.SEOUL
+        private const val SUCCESS_CODE = "0"
+        private const val NO_RESULT_CODE = "4"
+        private const val SEOUL_ARS_ID_LENGTH = 5
+        private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
+
+        val SEOUL_CITY = TransitCity(
+            displayName = "서울특별시",
+            normalizedName = "seoul",
+            providerIds = ProviderCityIds(isSeoul = true),
+        )
+
+        private fun createDefaultHttpClient(): HttpClient =
+            HttpClient(OkHttp) {
+                expectSuccess = false
+            }
+    }
+}
