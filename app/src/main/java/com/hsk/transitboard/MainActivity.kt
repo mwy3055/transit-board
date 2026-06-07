@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,9 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -208,12 +213,16 @@ private fun TransitBoardHome(
         stopPicker = null
     }
 
-    fun addPair(pair: TransitRouteStopPair) {
+    fun addPair(
+        pair: TransitRouteStopPair,
+        onSaved: () -> Unit = {},
+    ) {
         scope.launch {
             withContext(Dispatchers.IO) {
                 savedPairRepository.upsertPair(pair)
             }
             searchErrorMessage = null
+            onSaved()
         }
     }
 
@@ -264,6 +273,7 @@ private fun TransitBoardHome(
     fun addRouteStopPair(
         picker: RouteStopPickerState,
         stop: TransitStopCandidate,
+        onSaved: () -> Unit = {},
     ) {
         addPair(
             TransitRouteStopPair(
@@ -272,12 +282,14 @@ private fun TransitBoardHome(
                 routeCity = picker.route.city,
                 route = picker.route.route,
             ),
+            onSaved = onSaved,
         )
     }
 
     fun addStopRoutePair(
         picker: StopRoutePickerState,
         route: TransitRouteCandidate,
+        onSaved: () -> Unit = {},
     ) {
         addPair(
             TransitRouteStopPair(
@@ -286,6 +298,7 @@ private fun TransitBoardHome(
                 routeCity = route.city,
                 route = route.route,
             ),
+            onSaved = onSaved,
         )
     }
 
@@ -333,6 +346,8 @@ private fun TransitBoardHome(
                 onClearSearch = ::clearSearch,
                 onRouteSelected = ::selectRoute,
                 onStopSelected = ::selectStop,
+                onClearRoutePicker = { routePicker = null },
+                onClearStopPicker = { stopPicker = null },
                 onRouteStopSelected = ::addRouteStopPair,
                 onStopRouteSelected = ::addStopRoutePair,
             )
@@ -348,6 +363,8 @@ private fun ArrivalTabContent(
     onRemove: (SavedTransitRouteStopPair) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stopGroups = remember(pairs) { pairs.toSavedStopGroups() }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -360,18 +377,17 @@ private fun ArrivalTabContent(
             style = MaterialTheme.typography.titleLarge,
         )
 
-        SelectedPairsContent(
-            pairs = pairs,
-            onRemove = onRemove,
-        )
-
         if (pairs.isNotEmpty()) {
             Button(onClick = onRefresh) {
                 Text(text = "새로고침")
             }
         }
 
-        ArrivalBoardsContent(state = arrivalState)
+        StopArrivalGroupsContent(
+            stopGroups = stopGroups,
+            arrivalState = arrivalState,
+            onRemove = onRemove,
+        )
     }
 }
 
@@ -386,8 +402,10 @@ private fun AddPairTabContent(
     onClearSearch: () -> Unit,
     onRouteSelected: (TransitRouteCandidate) -> Unit,
     onStopSelected: (TransitStopCandidate) -> Unit,
-    onRouteStopSelected: (RouteStopPickerState, TransitStopCandidate) -> Unit,
-    onStopRouteSelected: (StopRoutePickerState, TransitRouteCandidate) -> Unit,
+    onClearRoutePicker: () -> Unit,
+    onClearStopPicker: () -> Unit,
+    onRouteStopSelected: (RouteStopPickerState, TransitStopCandidate, () -> Unit) -> Unit,
+    onStopRouteSelected: (StopRoutePickerState, TransitRouteCandidate, () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -428,30 +446,33 @@ private fun AddPairTabContent(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+
         SearchResultsContent(
             searchText = searchText,
             results = searchResults,
             onRouteSelected = onRouteSelected,
             onStopSelected = onStopSelected,
         )
+    }
 
-        routePicker?.let { picker ->
-            RouteStopPickerContent(
-                state = picker,
-                onStopSelected = { stop ->
-                    onRouteStopSelected(picker, stop)
-                },
-            )
-        }
+    routePicker?.let { picker ->
+        RouteStopPickerSheet(
+            state = picker,
+            onDismiss = onClearRoutePicker,
+            onStopSelected = { stop ->
+                onRouteStopSelected(picker, stop, onClearRoutePicker)
+            },
+        )
+    }
 
-        stopPicker?.let { picker ->
-            StopRoutePickerContent(
-                state = picker,
-                onRouteSelected = { route ->
-                    onStopRouteSelected(picker, route)
-                },
-            )
-        }
+    stopPicker?.let { picker ->
+        StopRoutePickerSheet(
+            state = picker,
+            onDismiss = onClearStopPicker,
+            onRouteSelected = { route ->
+                onStopRouteSelected(picker, route, onClearStopPicker)
+            },
+        )
     }
 }
 
@@ -480,7 +501,7 @@ private fun SearchResultsContent(
         if (results.routes.isNotEmpty()) {
             Text(text = "노선 후보", style = MaterialTheme.typography.titleMedium)
             results.routes.forEach { route ->
-                CandidateButton(
+                CandidateListItem(
                     label = route.displayName,
                     secondary = route.city.displayName,
                     action = "정류장 선택",
@@ -492,7 +513,7 @@ private fun SearchResultsContent(
         if (results.stops.isNotEmpty()) {
             Text(text = "정류장 후보", style = MaterialTheme.typography.titleMedium)
             results.stops.forEach { stop ->
-                CandidateButton(
+                CandidateListItem(
                     label = "${stop.displayName} (${stop.stop.displayId})",
                     secondary = stop.city.displayName,
                     action = "노선 선택",
@@ -504,108 +525,225 @@ private fun SearchResultsContent(
 }
 
 @Composable
-private fun CandidateButton(
+private fun CandidateListItem(
     label: String,
     secondary: String,
     action: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = label)
-        Text(text = secondary)
-        Button(onClick = onClick) {
-            Text(text = action)
+    ElevatedCard(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(text = label, style = MaterialTheme.typography.titleMedium)
+            Text(text = secondary)
+            Button(onClick = onClick) {
+                Text(text = action)
+            }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RouteStopPickerSheet(
+    state: RouteStopPickerState,
+    onDismiss: () -> Unit,
+    onStopSelected: (TransitStopCandidate) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        RouteStopPickerContent(
+            state = state,
+            onBack = onDismiss,
+            onStopSelected = onStopSelected,
+        )
     }
 }
 
 @Composable
 private fun RouteStopPickerContent(
     state: RouteStopPickerState,
+    onBack: () -> Unit,
     onStopSelected: (TransitStopCandidate) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "${state.route.displayName} 정류장",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        state.stops.forEach { stop ->
-            CandidateButton(
-                label = "${stop.displayName} (${stop.stop.displayId})",
-                secondary = "이 노선에 이 정류장 추가",
-                action = "추가",
-                onClick = { onStopSelected(stop) },
-            )
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = "선택한 노선", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = state.route.displayName,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(text = state.route.city.displayName)
+                Button(onClick = onBack) {
+                    Text(text = "닫기")
+                }
+                Text(text = "정류장 선택", style = MaterialTheme.typography.titleMedium)
+            }
         }
+        if (state.stops.isEmpty()) {
+            item {
+                Text(text = "이 노선의 정류장 결과가 없습니다.")
+            }
+        } else {
+            items(state.stops) { stop ->
+                CandidateListItem(
+                    label = "${stop.displayName} (${stop.stop.displayId})",
+                    secondary = "이 노선에 이 정류장 추가",
+                    action = "추가",
+                    onClick = { onStopSelected(stop) },
+                )
+            }
+        }
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StopRoutePickerSheet(
+    state: StopRoutePickerState,
+    onDismiss: () -> Unit,
+    onRouteSelected: (TransitRouteCandidate) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        StopRoutePickerContent(
+            state = state,
+            onBack = onDismiss,
+            onRouteSelected = onRouteSelected,
+        )
     }
 }
 
 @Composable
 private fun StopRoutePickerContent(
     state: StopRoutePickerState,
+    onBack: () -> Unit,
     onRouteSelected: (TransitRouteCandidate) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "${state.stop.displayName} 경유 노선",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        state.routes.forEach { route ->
-            CandidateButton(
-                label = route.displayName,
-                secondary = "이 정류장에 이 노선 추가",
-                action = "추가",
-                onClick = { onRouteSelected(route) },
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = "선택한 정류장", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "${state.stop.displayName} (${state.stop.stop.displayId})",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(text = state.stop.city.displayName)
+                Button(onClick = onBack) {
+                    Text(text = "닫기")
+                }
+                Text(text = "노선 선택", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        if (state.routes.isEmpty()) {
+            item {
+                Text(text = "이 정류장의 노선 결과가 없습니다.")
+            }
+        } else {
+            items(state.routes) { route ->
+                CandidateListItem(
+                    label = route.displayName,
+                    secondary = "이 정류장에 이 노선 추가",
+                    action = "추가",
+                    onClick = { onRouteSelected(route) },
+                )
+            }
+        }
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun StopArrivalGroupsContent(
+    stopGroups: List<SavedStopGroup>,
+    arrivalState: ArrivalBoardsUiState,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(text = "추가한 정류장", style = MaterialTheme.typography.titleMedium)
+        if (stopGroups.isEmpty()) {
+            Text(text = "아직 추가한 정류장과 노선이 없습니다.")
+            return@Column
+        }
+
+        when (arrivalState) {
+            ArrivalBoardsUiState.Idle -> Unit
+            ArrivalBoardsUiState.Loading -> Text(text = "도착정보를 불러오는 중...")
+            is ArrivalBoardsUiState.Failed -> ErrorContent(arrivalState.throwable)
+            is ArrivalBoardsUiState.Loaded -> Unit
+        }
+
+        val boardsByStop = when (arrivalState) {
+            is ArrivalBoardsUiState.Loaded -> arrivalState.boards.associateBy {
+                SavedStopKey(city = it.city, stop = it.stop)
+            }
+
+            else -> emptyMap()
+        }
+
+        stopGroups.forEachIndexed { index, group ->
+            if (index > 0) {
+                HorizontalDivider()
+            }
+            StopArrivalGroupContent(
+                group = group,
+                board = boardsByStop[group.key],
+                showMissingArrivals = arrivalState is ArrivalBoardsUiState.Loaded,
+                onRemove = onRemove,
             )
         }
     }
 }
 
 @Composable
-private fun SelectedPairsContent(
-    pairs: List<SavedTransitRouteStopPair>,
+private fun StopArrivalGroupContent(
+    group: SavedStopGroup,
+    board: BusArrivalBoard?,
+    showMissingArrivals: Boolean,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = "추가한 항목", style = MaterialTheme.typography.titleMedium)
-        if (pairs.isEmpty()) {
-            Text(text = "아직 추가한 정류장과 노선이 없습니다.")
-            return@Column
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = group.stop.displayName ?: group.stop.displayId,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(text = "${group.stop.displayId}, ${group.stopCity.displayName}")
 
-        pairs.forEach { pair ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        group.pairs.forEachIndexed { index, pair ->
+            if (index > 0) {
+                HorizontalDivider()
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text = "${pair.route.routeNumber.value}번 (${pair.routeCity.displayName})")
-                Text(
-                    text = "${pair.stop.displayName ?: pair.stop.displayId} " +
-                        "(${pair.stop.displayId}, ${pair.stopCity.displayName})",
-                )
                 Button(onClick = { onRemove(pair) }) {
                     Text(text = "삭제")
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ArrivalBoardsContent(state: ArrivalBoardsUiState) {
-    when (state) {
-        ArrivalBoardsUiState.Idle -> Unit
-        ArrivalBoardsUiState.Loading -> Text(text = "도착정보를 불러오는 중...")
-        is ArrivalBoardsUiState.Loaded -> state.boards.forEach { ArrivalBoardContent(it) }
-        is ArrivalBoardsUiState.Failed -> ErrorContent(state.throwable)
-    }
-}
-
-@Composable
-private fun ArrivalBoardContent(board: BusArrivalBoard) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        board.arrivals.forEach { arrival ->
-            HorizontalDivider()
-            when (arrival) {
-                is BusRouteArrival.Loaded -> RouteArrivalContent(arrival.positions)
-                is BusRouteArrival.Failed -> RouteErrorContent(arrival)
+                when (val arrival = board?.arrivals?.firstOrNull { it.route == pair.route }) {
+                    is BusRouteArrival.Loaded -> RouteArrivalDetailsContent(arrival.positions)
+                    is BusRouteArrival.Failed -> RouteErrorDetailsContent(arrival)
+                    null -> {
+                        if (showMissingArrivals) {
+                            Text(text = "도착 정보가 없습니다.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -618,10 +756,16 @@ private fun RouteArrivalContent(positions: BusApproachPositions) {
             text = "${positions.routeNumber.value}번 도착정보",
             style = MaterialTheme.typography.titleMedium,
         )
+        RouteArrivalDetailsContent(positions = positions)
+    }
+}
+
+@Composable
+private fun RouteArrivalDetailsContent(positions: BusApproachPositions) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = "노선 ID: ${positions.providerRouteId}")
         Text(text = "정류장 순번: ${positions.targetStopOrder}")
         Text(text = "조회 시각(ms): ${positions.fetchedAtMillis}")
-
         if (positions.vehicles.isEmpty()) {
             Text(text = "도착 정보가 없습니다.")
             return@Column
@@ -640,8 +784,13 @@ private fun RouteErrorContent(arrival: BusRouteArrival.Failed) {
             text = "${arrival.route.routeNumber.value}번 도착정보",
             style = MaterialTheme.typography.titleMedium,
         )
-        ErrorContent(arrival.throwable)
+        RouteErrorDetailsContent(arrival = arrival)
     }
+}
+
+@Composable
+private fun RouteErrorDetailsContent(arrival: BusRouteArrival.Failed) {
+    ErrorContent(arrival.throwable)
 }
 
 @Composable
@@ -735,6 +884,40 @@ private data class StopRoutePickerState(
     val routes: List<TransitRouteCandidate>,
 )
 
+private data class SavedStopKey(
+    val city: TransitCity,
+    val stop: TransitStopRef,
+)
+
+private data class SavedStopGroup(
+    val stopCity: TransitCity,
+    val stop: TransitStopRef,
+    val pairs: List<SavedTransitRouteStopPair>,
+    val sortOrder: Int,
+) {
+    val key: SavedStopKey
+        get() = SavedStopKey(city = stopCity, stop = stop)
+}
+
+private fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStopGroup> =
+    groupBy { SavedStopKey(city = it.stopCity, stop = it.stop) }
+        .map { (key, pairs) ->
+            val sortedPairs = pairs.sortedWith(
+                compareBy<SavedTransitRouteStopPair> { it.sortOrder }
+                    .thenBy { it.id },
+            )
+            SavedStopGroup(
+                stopCity = key.city,
+                stop = key.stop,
+                pairs = sortedPairs,
+                sortOrder = sortedPairs.first().sortOrder,
+            )
+        }
+        .sortedWith(
+            compareBy<SavedStopGroup> { it.sortOrder }
+                .thenBy { it.stop.displayId },
+        )
+
 private sealed interface ArrivalBoardsUiState {
     data object Idle : ArrivalBoardsUiState
     data object Loading : ArrivalBoardsUiState
@@ -746,18 +929,12 @@ private sealed interface ArrivalBoardsUiState {
 @Composable
 private fun TransitBoardHomePreview() {
     TransitBoardTheme {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(text = "정류장과 노선 추가")
-            Text(text = "예: 104, 09168, 삼양")
-            SelectedPairsContent(
-                pairs = listOf(PreviewSavedPair),
-                onRemove = {},
-            )
-            ArrivalBoardContent(PreviewArrivalBoard)
-        }
+        ArrivalTabContent(
+            pairs = listOf(PreviewSavedPair),
+            arrivalState = ArrivalBoardsUiState.Loaded(listOf(PreviewArrivalBoard)),
+            onRefresh = {},
+            onRemove = {},
+        )
     }
 }
 
