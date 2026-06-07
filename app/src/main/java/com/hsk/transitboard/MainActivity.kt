@@ -845,7 +845,11 @@ private fun Throwable.toDisplayMessage(): String =
     }
 
 private fun ApproachingBus.primaryMessage(): String =
-    arrivalMessage ?: "도착 메시지 없음"
+    if (viaTurnaround) {
+        "${stopsAway}정류장 후 도착(회차 전)"
+    } else {
+        arrivalMessage ?: "도착 메시지 없음"
+    }
 
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
 private const val SEARCH_DEBOUNCE_MILLIS = 300L

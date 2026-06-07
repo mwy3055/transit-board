@@ -86,6 +86,7 @@ class TagoBusStopDataStoreTest {
         assertEquals(1234L, result.fetchedAtMillis)
         assertEquals(listOf("BUS-4", "BUS-3"), result.vehicles.map { it.plateNumber })
         assertEquals(listOf(0, 1), result.vehicles.map { it.stopsAway })
+        assertEquals(listOf(false, false), result.vehicles.map { it.viaTurnaround })
         assertEquals(2, result.vehicles.size)
 
         assertEquals(3, requests.size)
@@ -130,6 +131,41 @@ class TagoBusStopDataStoreTest {
         assertEquals(1, result.vehicles.size)
         assertEquals("BUS-3", result.vehicles.single().plateNumber)
         assertEquals(1, result.vehicles.single().stopsAway)
+        assertEquals(false, result.vehicles.single().viaTurnaround)
+    }
+
+    @Test
+    fun `uses turnaround bus when target stop is near route start`() = runTest {
+        val store = createStore(
+            responses = listOf(
+                tagoResponse("""[{"routeid":"ROUTE-202","routeno":"202"}]"""),
+                tenStopRouteResponse,
+                tagoResponse(
+                    """
+                    [
+                      {
+                        "nodeid":"NODE-6",
+                        "nodenm":"Six",
+                        "nodeord":6,
+                        "routenm":"202",
+                        "routetp":"간선",
+                        "vehicleno":"BUS-6"
+                      }
+                    ]
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val result = store.getApproachingBuses(tagoQuery(nodeId = "NODE-3"))
+
+        assertEquals(1, result.vehicles.size)
+        val bus = result.vehicles.single()
+        assertEquals("BUS-6", bus.plateNumber)
+        assertEquals("Six", bus.currentStopName)
+        assertEquals(6, bus.currentStopOrder)
+        assertEquals(7, bus.stopsAway)
+        assertEquals(true, bus.viaTurnaround)
     }
 
     @Test
@@ -327,7 +363,10 @@ class TagoBusStopDataStoreTest {
         )
     }
 
-    private fun tagoQuery(maxVehicles: Int = 2): BusApproachQuery =
+    private fun tagoQuery(
+        maxVehicles: Int = 2,
+        nodeId: String = "NODE-4",
+    ): BusApproachQuery =
         BusApproachQuery(
             city = TransitCity(
                 displayName = "Daejeon",
@@ -335,9 +374,9 @@ class TagoBusStopDataStoreTest {
             ),
             routeNumber = RouteNumber("202"),
             stop = TransitStopRef(
-                displayId = "NODE-4",
+                displayId = nodeId,
                 displayName = "Target",
-                providerIds = ProviderStopIds(tagoNodeId = "NODE-4"),
+                providerIds = ProviderStopIds(tagoNodeId = nodeId),
             ),
             maxVehicles = maxVehicles,
         )
@@ -374,6 +413,24 @@ class TagoBusStopDataStoreTest {
               {"nodeid":"NODE-2","nodenm":"Two","nodeord":2},
               {"nodeid":"NODE-3","nodenm":"Three","nodeord":3},
               {"nodeid":"NODE-4","nodenm":"Target","nodeord":4}
+            ]
+            """.trimIndent(),
+        )
+
+    private val tenStopRouteResponse: String =
+        tagoResponse(
+            """
+            [
+              {"nodeid":"NODE-1","nodenm":"One","nodeord":1},
+              {"nodeid":"NODE-2","nodenm":"Two","nodeord":2},
+              {"nodeid":"NODE-3","nodenm":"Three","nodeord":3},
+              {"nodeid":"NODE-4","nodenm":"Four","nodeord":4},
+              {"nodeid":"NODE-5","nodenm":"Five","nodeord":5},
+              {"nodeid":"NODE-6","nodenm":"Six","nodeord":6},
+              {"nodeid":"NODE-7","nodenm":"Seven","nodeord":7},
+              {"nodeid":"NODE-8","nodenm":"Eight","nodeord":8},
+              {"nodeid":"NODE-9","nodenm":"Nine","nodeord":9},
+              {"nodeid":"NODE-10","nodenm":"Ten","nodeord":10}
             ]
             """.trimIndent(),
         )

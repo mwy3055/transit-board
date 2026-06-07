@@ -60,11 +60,101 @@ class SeoulBusStopDataStoreTest {
         assertEquals(listOf("3 minutes 12 seconds", "9 minutes 1 second"), result.vehicles.map { it.arrivalMessage })
         assertEquals(listOf(192, 541), result.vehicles.map { it.estimatedArrivalSeconds })
         assertEquals(listOf(1, 3), result.vehicles.map { it.stopsAway })
+        assertEquals(listOf(false, false), result.vehicles.map { it.viaTurnaround })
 
         assertEquals(1, requests.size)
         assertEquals("/api/rest/arrive/getArrInfoByRouteAll", requests.single().url.encodedPath)
         assertEquals("fake-service-key", requests.single().url.parameters["serviceKey"])
         assertEquals("100100009", requests.single().url.parameters["busRouteId"])
+    }
+
+    @Test
+    fun `uses turnaround bus when target arrival is missing near route start`() = runTest {
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09166</arsId>
+                        <stId>111000000</stId>
+                        <stNm>Start</stNm>
+                        <staOrd>1</staOrd>
+                    </itemList>
+                    <itemList>
+                        <arsId>09167</arsId>
+                        <stId>111000001</stId>
+                        <stNm>Second</stNm>
+                        <staOrd>2</staOrd>
+                    </itemList>
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <stId>111000002</stId>
+                        <stNm>Target</stNm>
+                        <staOrd>3</staOrd>
+                        <routeType>3</routeType>
+                        <arrmsg1>없음</arrmsg1>
+                        <vehId1>7777</vehId1>
+                        <stationNm1>Returning Bus Stop</stationNm1>
+                        <sectOrd1>6</sectOrd1>
+                    </itemList>
+                    <itemList>
+                        <arsId>09169</arsId>
+                        <staOrd>10</staOrd>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val result = store.getApproachingBuses(seoulQuery())
+
+        assertEquals(1, result.vehicles.size)
+        val bus = result.vehicles.single()
+        assertEquals("7777", bus.vehicleId)
+        assertEquals("Returning Bus Stop", bus.currentStopName)
+        assertEquals(6, bus.currentStopOrder)
+        assertEquals(7, bus.stopsAway)
+        assertEquals(true, bus.viaTurnaround)
+        assertEquals(null, bus.arrivalMessage)
+    }
+
+    @Test
+    fun `deduplicates Seoul turnaround buses by vehicle id`() = runTest {
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <stId>111000002</stId>
+                        <stNm>Target</stNm>
+                        <staOrd>3</staOrd>
+                        <arrmsg1>없음</arrmsg1>
+                        <vehId1>7777</vehId1>
+                        <stationNm1>Returning Bus Stop</stationNm1>
+                        <sectOrd1>6</sectOrd1>
+                    </itemList>
+                    <itemList>
+                        <arsId>09169</arsId>
+                        <staOrd>4</staOrd>
+                        <vehId1>7777</vehId1>
+                        <stationNm1>Returning Bus Stop</stationNm1>
+                        <sectOrd1>6</sectOrd1>
+                    </itemList>
+                    <itemList>
+                        <arsId>09170</arsId>
+                        <staOrd>10</staOrd>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val result = store.getApproachingBuses(seoulQuery())
+
+        assertEquals(listOf("7777"), result.vehicles.map { it.vehicleId })
+        assertEquals(listOf(7), result.vehicles.map { it.stopsAway })
+        assertEquals(listOf(true), result.vehicles.map { it.viaTurnaround })
     }
 
     @Test

@@ -34,13 +34,18 @@ class TagoBusStopDataStore(
     override suspend fun getApproachingBuses(query: BusApproachQuery): BusApproachPositions {
         val resolved = query.toTagoQuery()
         val route = findRoute(resolved.cityCode, resolved.routeNumber)
-        val targetStop = findTargetStop(resolved.cityCode, route.routeId, resolved.nodeId)
+        val routeStops = fetchRouteStops(resolved.cityCode, route.routeId)
+        val targetStop = findTargetStop(routeStops, route.routeId, resolved.nodeId)
+        val routeStopCount = routeStops.maxOfOrNull { it.nodeOrder } ?: targetStop.nodeOrder
         val vehicles = fetchBusLocations(resolved.cityCode, route.routeId)
             .asSequence()
-            .filter { it.nodeOrder <= targetStop.nodeOrder }
             .map { location ->
-                location.toApproachingBus(stopsAway = targetStop.nodeOrder - location.nodeOrder)
+                location.toApproachingBus(
+                    targetStopOrder = targetStop.nodeOrder,
+                    routeStopCount = routeStopCount,
+                )
             }
+            .filterNotNull()
             .sortedBy { it.stopsAway }
             .take(resolved.maxVehicles.coerceIn(1, BusApproachQuery.MAX_SUPPORTED_VEHICLES))
             .toList()
@@ -116,12 +121,11 @@ class TagoBusStopDataStore(
         }
     }
 
-    private suspend fun findTargetStop(
+    private suspend fun fetchRouteStops(
         cityCode: String,
         routeId: String,
-        nodeId: String,
-    ): TagoRouteStop {
-        val stops = requestItems(
+    ): List<TagoRouteStop> =
+        requestItems(
             endpoint = "BusRouteInfoInqireService/getRouteAcctoThrghSttnList",
             parameters = mapOf(
                 "cityCode" to cityCode,
@@ -140,6 +144,11 @@ class TagoBusStopDataStore(
             )
         }
 
+    private fun findTargetStop(
+        stops: List<TagoRouteStop>,
+        routeId: String,
+        nodeId: String,
+    ): TagoRouteStop {
         return stops.firstOrNull { it.nodeId == nodeId }
             ?: throw BusStopDataException(
                 reason = BusStopDataException.Reason.StopNotOnRoute(
@@ -266,8 +275,18 @@ class TagoBusStopDataStore(
             message = "TAGO requires $fieldName.",
         )
 
-    private fun TagoBusLocation.toApproachingBus(stopsAway: Int): ApproachingBus =
-        ApproachingBus(
+    private fun TagoBusLocation.toApproachingBus(
+        targetStopOrder: Int,
+        routeStopCount: Int,
+    ): ApproachingBus? {
+        val viaTurnaround = nodeOrder > targetStopOrder
+        val stopsAway = when {
+            nodeOrder <= targetStopOrder -> targetStopOrder - nodeOrder
+            nodeOrder <= routeStopCount -> (routeStopCount - nodeOrder) + targetStopOrder
+            else -> return null
+        }
+
+        return ApproachingBus(
             vehicleId = vehicleNumber,
             plateNumber = vehicleNumber,
             currentStopId = nodeId,
@@ -277,7 +296,9 @@ class TagoBusStopDataStore(
             latitude = latitude,
             longitude = longitude,
             routeType = routeType,
+            viaTurnaround = viaTurnaround,
         )
+    }
 
     private fun JsonObject.objectOrNull(key: String): JsonObject? =
         this[key] as? JsonObject

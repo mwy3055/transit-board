@@ -27,8 +27,21 @@ class SeoulBusStopDataStore(
             ?: throw missingProviderId("stop.providerIds.seoulArsId")
         val busRouteId = resolved.busRouteId
             ?: throw missingProviderId("providerRouteIds.seoulBusRouteId")
-        val arrival = findArrivalForStop(busRouteId, arsId)
+        val arrivals = fetchArrivals(busRouteId)
+        val arrival = findArrivalForStop(arrivals, busRouteId, arsId)
         val targetStopOrder = arrival.int("staOrd") ?: 1
+        val routeStopCount = arrivals.maxOfOrNull { it.int("staOrd") ?: 0 }
+            ?.takeIf { it > 0 }
+            ?: targetStopOrder
+        val maxVehicles = resolved.maxVehicles.coerceIn(1, BusApproachQuery.MAX_SUPPORTED_VEHICLES)
+        val approachingBuses = arrival.toApproachingBuses(targetStopOrder)
+        val vehicles = if (approachingBuses.size >= maxVehicles) {
+            approachingBuses
+        } else {
+            (approachingBuses + arrivals.toTurnaroundApproachingBuses(targetStopOrder, routeStopCount))
+                .distinctBy { it.uniqueVehicleKey() }
+                .sortedBy { it.stopsAway }
+        }
 
         return BusApproachPositions(
             provider = PROVIDER,
@@ -42,8 +55,7 @@ class SeoulBusStopDataStore(
             ),
             providerRouteId = busRouteId,
             targetStopOrder = targetStopOrder,
-            vehicles = arrival.toApproachingBuses(targetStopOrder)
-                .take(resolved.maxVehicles.coerceIn(1, BusApproachQuery.MAX_SUPPORTED_VEHICLES)),
+            vehicles = vehicles.take(maxVehicles),
             fetchedAtMillis = nowMillis(),
         )
     }
@@ -65,15 +77,17 @@ class SeoulBusStopDataStore(
         )
     }
 
-    private suspend fun findArrivalForStop(
-        busRouteId: String,
-        arsId: String,
-    ): Element {
-        val items = requestItems(
+    private suspend fun fetchArrivals(busRouteId: String): List<Element> =
+        requestItems(
             endpoint = "arrive/getArrInfoByRouteAll",
             parameters = mapOf("busRouteId" to busRouteId),
         )
 
+    private fun findArrivalForStop(
+        items: List<Element>,
+        busRouteId: String,
+        arsId: String,
+    ): Element {
         return items.firstOrNull { it.text("arsId") == arsId }
             ?: throw BusStopDataException(
                 reason = BusStopDataException.Reason.StopNotOnRoute(
@@ -175,11 +189,17 @@ class SeoulBusStopDataStore(
     ): ApproachingBus? {
         val arrivalMessage = text("arrmsg$index")?.takeIf(String::isNotBlank)
             ?: return null
+        if (arrivalMessage == NO_ARRIVAL_MESSAGE) {
+            return null
+        }
         val estimatedArrivalSeconds = int("exps$index")?.takeIf { it > 0 }
         val vehicleId = text("vehId$index")?.takeUnless { it == "0" }
         val currentStopOrder = int("sectOrd$index")
             ?.takeIf { it > 0 }
             ?: targetStopOrder
+        if (currentStopOrder > targetStopOrder) {
+            return null
+        }
         val stopsAway = (targetStopOrder - currentStopOrder).coerceAtLeast(0)
 
         return ApproachingBus(
@@ -196,6 +216,58 @@ class SeoulBusStopDataStore(
             estimatedArrivalSeconds = estimatedArrivalSeconds,
         )
     }
+
+    private fun List<Element>.toTurnaroundApproachingBuses(
+        targetStopOrder: Int,
+        routeStopCount: Int,
+    ): List<ApproachingBus> =
+        asSequence()
+            .flatMap { item ->
+                sequenceOf(1, 2).mapNotNull { index ->
+                    item.toTurnaroundApproachingBus(
+                        index = index,
+                        targetStopOrder = targetStopOrder,
+                        routeStopCount = routeStopCount,
+                    )
+                }
+            }
+            .distinctBy { it.uniqueVehicleKey() }
+            .sortedBy { it.stopsAway }
+            .toList()
+
+    private fun Element.toTurnaroundApproachingBus(
+        index: Int,
+        targetStopOrder: Int,
+        routeStopCount: Int,
+    ): ApproachingBus? {
+        val currentStopOrder = int("sectOrd$index")
+            ?.takeIf { it > targetStopOrder && it <= routeStopCount }
+            ?: return null
+        val stationName = text("stationNm$index")
+        val vehicleId = text("vehId$index")?.takeUnless { it == "0" }
+        if (vehicleId == null && stationName == null) {
+            return null
+        }
+
+        return ApproachingBus(
+            vehicleId = vehicleId,
+            plateNumber = null,
+            currentStopId = "seoul-order-$currentStopOrder",
+            currentStopName = stationName,
+            currentStopOrder = currentStopOrder,
+            stopsAway = (routeStopCount - currentStopOrder) + targetStopOrder,
+            latitude = null,
+            longitude = null,
+            routeType = text("routeType"),
+            viaTurnaround = true,
+        )
+    }
+
+    private fun ApproachingBus.uniqueVehicleKey(): String =
+        vehicleId
+            ?.takeIf(String::isNotBlank)
+            ?.let { "vehicle:$it" }
+            ?: "position:$currentStopOrder:${currentStopName.orEmpty()}"
 
     private fun Element.text(tagName: String): String? =
         getElementsByTagName(tagName)
@@ -225,6 +297,7 @@ class SeoulBusStopDataStore(
     companion object {
         private val PROVIDER = BusDataProvider.SEOUL
         private const val SUCCESS_CODE = "0"
+        private const val NO_ARRIVAL_MESSAGE = "없음"
         private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
 
         private fun createDefaultHttpClient(): HttpClient =
