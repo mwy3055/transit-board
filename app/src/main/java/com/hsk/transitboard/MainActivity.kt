@@ -15,8 +15,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -27,9 +31,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.ApproachingBus
@@ -193,21 +200,198 @@ private fun TransitBoardHome(
         )
     }
 
+    fun clearSearch() {
+        searchText = ""
+        searchResults = TransitSearchResults.Empty
+        searchErrorMessage = null
+        routePicker = null
+        stopPicker = null
+    }
+
     fun addPair(pair: TransitRouteStopPair) {
         scope.launch {
             withContext(Dispatchers.IO) {
                 savedPairRepository.upsertPair(pair)
             }
-            searchText = ""
-            searchResults = TransitSearchResults.Empty
             searchErrorMessage = null
-            routePicker = null
-            stopPicker = null
         }
     }
 
+    fun selectRoute(route: TransitRouteCandidate) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    searchRepository.getStopsForRoute(route)
+                }
+            }.fold(
+                onSuccess = { stops ->
+                    searchErrorMessage = null
+                    routePicker = RouteStopPickerState(
+                        route = route,
+                        stops = stops,
+                    )
+                    stopPicker = null
+                },
+                onFailure = {
+                    searchErrorMessage = it.toDisplayMessage()
+                },
+            )
+        }
+    }
+
+    fun selectStop(stop: TransitStopCandidate) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    searchRepository.getRoutesForStop(stop)
+                }
+            }.fold(
+                onSuccess = { routes ->
+                    searchErrorMessage = null
+                    stopPicker = StopRoutePickerState(
+                        stop = stop,
+                        routes = routes,
+                    )
+                    routePicker = null
+                },
+                onFailure = {
+                    searchErrorMessage = it.toDisplayMessage()
+                },
+            )
+        }
+    }
+
+    fun addRouteStopPair(
+        picker: RouteStopPickerState,
+        stop: TransitStopCandidate,
+    ) {
+        addPair(
+            TransitRouteStopPair(
+                stopCity = stop.city,
+                stop = stop.stop,
+                routeCity = picker.route.city,
+                route = picker.route.route,
+            ),
+        )
+    }
+
+    fun addStopRoutePair(
+        picker: StopRoutePickerState,
+        route: TransitRouteCandidate,
+    ) {
+        addPair(
+            TransitRouteStopPair(
+                stopCity = picker.stop.city,
+                stop = picker.stop.stop,
+                routeCity = route.city,
+                route = route.route,
+            ),
+        )
+    }
+
+    var selectedTabIndex by rememberSaveable {
+        mutableIntStateOf(TransitHomeTab.Arrivals.ordinal)
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
+                TransitHomeTab.entries.forEachIndexed { index, tab ->
+                    Tab(
+                        selected = selectedTabIndex == index,
+                        onClick = { selectedTabIndex = index },
+                        text = { Text(text = tab.label) },
+                    )
+                }
+            }
+        },
+    ) { contentPadding ->
+        when (TransitHomeTab.entries[selectedTabIndex]) {
+            TransitHomeTab.Arrivals -> ArrivalTabContent(
+                modifier = Modifier.padding(contentPadding),
+                pairs = selectedPairs,
+                arrivalState = arrivalState,
+                onRefresh = { refreshCount += 1 },
+                onRemove = { pair ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            savedPairRepository.deletePair(pair.id)
+                        }
+                    }
+                },
+            )
+
+            TransitHomeTab.Add -> AddPairTabContent(
+                modifier = Modifier.padding(contentPadding),
+                searchText = searchText,
+                searchResults = searchResults,
+                searchErrorMessage = searchErrorMessage,
+                routePicker = routePicker,
+                stopPicker = stopPicker,
+                onSearchTextChange = { searchText = it },
+                onClearSearch = ::clearSearch,
+                onRouteSelected = ::selectRoute,
+                onStopSelected = ::selectStop,
+                onRouteStopSelected = ::addRouteStopPair,
+                onStopRouteSelected = ::addStopRoutePair,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArrivalTabContent(
+    pairs: List<SavedTransitRouteStopPair>,
+    arrivalState: ArrivalBoardsUiState,
+    onRefresh: () -> Unit,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "도착 정보",
+            style = MaterialTheme.typography.titleLarge,
+        )
+
+        SelectedPairsContent(
+            pairs = pairs,
+            onRemove = onRemove,
+        )
+
+        if (pairs.isNotEmpty()) {
+            Button(onClick = onRefresh) {
+                Text(text = "새로고침")
+            }
+        }
+
+        ArrivalBoardsContent(state = arrivalState)
+    }
+}
+
+@Composable
+private fun AddPairTabContent(
+    searchText: String,
+    searchResults: TransitSearchResults,
+    searchErrorMessage: String?,
+    routePicker: RouteStopPickerState?,
+    stopPicker: StopRoutePickerState?,
+    onSearchTextChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onRouteSelected: (TransitRouteCandidate) -> Unit,
+    onStopSelected: (TransitStopCandidate) -> Unit,
+    onRouteStopSelected: (RouteStopPickerState, TransitStopCandidate) -> Unit,
+    onStopRouteSelected: (StopRoutePickerState, TransitRouteCandidate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
@@ -220,9 +404,21 @@ private fun TransitBoardHome(
         TextField(
             modifier = Modifier.fillMaxWidth(),
             value = searchText,
-            onValueChange = { searchText = it },
+            onValueChange = onSearchTextChange,
             label = { Text("정류장명, 정류장번호, 노선번호") },
             singleLine = true,
+            trailingIcon = {
+                if (searchText.isNotEmpty()) {
+                    IconButton(
+                        modifier = Modifier.semantics {
+                            contentDescription = "검색어 지우기"
+                        },
+                        onClick = onClearSearch,
+                    ) {
+                        Text(text = "X")
+                    }
+                }
+            },
         )
 
         SearchHelpText(searchText = searchText)
@@ -235,62 +431,15 @@ private fun TransitBoardHome(
         SearchResultsContent(
             searchText = searchText,
             results = searchResults,
-            onRouteSelected = { route ->
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            searchRepository.getStopsForRoute(route)
-                        }
-                    }.fold(
-                        onSuccess = { stops ->
-                            searchErrorMessage = null
-                            routePicker = RouteStopPickerState(
-                                route = route,
-                                stops = stops,
-                            )
-                            stopPicker = null
-                        },
-                        onFailure = {
-                            searchErrorMessage = it.toDisplayMessage()
-                        },
-                    )
-                }
-            },
-            onStopSelected = { stop ->
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            searchRepository.getRoutesForStop(stop)
-                        }
-                    }.fold(
-                        onSuccess = { routes ->
-                            searchErrorMessage = null
-                            stopPicker = StopRoutePickerState(
-                                stop = stop,
-                                routes = routes,
-                            )
-                            routePicker = null
-                        },
-                        onFailure = {
-                            searchErrorMessage = it.toDisplayMessage()
-                        },
-                    )
-                }
-            },
+            onRouteSelected = onRouteSelected,
+            onStopSelected = onStopSelected,
         )
 
         routePicker?.let { picker ->
             RouteStopPickerContent(
                 state = picker,
                 onStopSelected = { stop ->
-                    addPair(
-                        TransitRouteStopPair(
-                            stopCity = stop.city,
-                            stop = stop.stop,
-                            routeCity = picker.route.city,
-                            route = picker.route.route,
-                        ),
-                    )
+                    onRouteStopSelected(picker, stop)
                 },
             )
         }
@@ -299,37 +448,10 @@ private fun TransitBoardHome(
             StopRoutePickerContent(
                 state = picker,
                 onRouteSelected = { route ->
-                    addPair(
-                        TransitRouteStopPair(
-                            stopCity = picker.stop.city,
-                            stop = picker.stop.stop,
-                            routeCity = route.city,
-                            route = route.route,
-                        ),
-                    )
+                    onStopRouteSelected(picker, route)
                 },
             )
         }
-
-        HorizontalDivider()
-        SelectedPairsContent(
-            pairs = selectedPairs,
-            onRemove = { pair ->
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        savedPairRepository.deletePair(pair.id)
-                    }
-                }
-            },
-        )
-
-        if (selectedPairs.isNotEmpty()) {
-            Button(onClick = { refreshCount += 1 }) {
-                Text(text = "새로고침")
-            }
-        }
-
-        ArrivalBoardsContent(state = arrivalState)
     }
 }
 
@@ -578,6 +700,11 @@ private fun ApproachingBus.primaryMessage(): String =
 
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
 private const val SEARCH_DEBOUNCE_MILLIS = 300L
+
+private enum class TransitHomeTab(val label: String) {
+    Arrivals("도착 정보"),
+    Add("검색/추가"),
+}
 
 private fun Int.formatSeconds(): String {
     val minutes = this / 60
