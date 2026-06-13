@@ -1,0 +1,853 @@
+package com.hsk.transitboard
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.hsk.transitboard.data.bus.ApproachingBus
+import com.hsk.transitboard.data.bus.BusArrivalBoard
+import com.hsk.transitboard.data.bus.BusArrivalRepositoryException
+import com.hsk.transitboard.data.bus.BusApproachPositions
+import com.hsk.transitboard.data.bus.BusDataProvider
+import com.hsk.transitboard.data.bus.BusRouteArrival
+import com.hsk.transitboard.data.bus.BusStopDataException
+import com.hsk.transitboard.data.bus.ProviderCityIds
+import com.hsk.transitboard.data.bus.ProviderRouteIds
+import com.hsk.transitboard.data.bus.ProviderStopIds
+import com.hsk.transitboard.data.bus.RouteNumber
+import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
+import com.hsk.transitboard.data.bus.TransitCity
+import com.hsk.transitboard.data.bus.TransitRouteRef
+import com.hsk.transitboard.data.bus.TransitRouteStopPair
+import com.hsk.transitboard.data.bus.TransitRouteType
+import com.hsk.transitboard.data.bus.TransitStopRef
+
+@Composable
+fun ArrivalTabContent(
+    pairs: List<SavedTransitRouteStopPair>,
+    arrivalState: ArrivalBoardsUiState,
+    onRefresh: () -> Unit,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val stopGroups = remember(pairs) { pairs.toSavedStopGroups() }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        ArrivalHeader(
+            stopCount = stopGroups.size,
+            routeCount = pairs.size,
+            arrivalState = arrivalState,
+            canRefresh = pairs.isNotEmpty(),
+            onRefresh = onRefresh,
+        )
+
+        if (stopGroups.isEmpty()) {
+            ArrivalEmptyState()
+        } else {
+            StopArrivalCardsContent(
+                stopGroups = stopGroups,
+                arrivalState = arrivalState,
+                onRemove = onRemove,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArrivalHeader(
+    stopCount: Int,
+    routeCount: Int,
+    arrivalState: ArrivalBoardsUiState,
+    canRefresh: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "도착 정보",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = arrivalState.statusText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = arrivalState.statusColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                enabled = canRefresh,
+                onClick = onRefresh,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "도착 정보 새로고침",
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SummaryChip(text = "${stopCount}개 정류장")
+            SummaryChip(text = "${routeCount}개 노선")
+        }
+    }
+}
+
+@Composable
+private fun SummaryChip(text: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(999.dp),
+    ) {
+        Text(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+@Composable
+private fun ArrivalEmptyState() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 64.dp, bottom = 32.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                modifier = Modifier.size(34.dp),
+                imageVector = Icons.Filled.DirectionsBus,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "아직 추가한 정류장과 노선이 없습니다.",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "검색/추가 탭에서 자주 보는 정류장과 노선을 추가하세요.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopArrivalCardsContent(
+    stopGroups: List<SavedStopGroup>,
+    arrivalState: ArrivalBoardsUiState,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
+) {
+    val boardsByStop = when (arrivalState) {
+        is ArrivalBoardsUiState.Loaded -> arrivalState.boards.associateBy {
+            SavedStopKey(city = it.city, stop = it.stop)
+        }
+
+        else -> emptyMap()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        stopGroups.forEach { group ->
+            StopArrivalCard(
+                group = group,
+                board = boardsByStop[group.key],
+                showMissingArrivals = arrivalState is ArrivalBoardsUiState.Loaded,
+                onRemove = onRemove,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopArrivalCard(
+    group: SavedStopGroup,
+    board: BusArrivalBoard?,
+    showMissingArrivals: Boolean,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = group.stop.displayName ?: group.stop.displayId,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${group.stopCity.displayName} · ${group.stop.displayId}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            group.pairs.forEachIndexed { index, pair ->
+                if (index > 0) {
+                    HorizontalDivider()
+                }
+                RouteArrivalRow(
+                    pair = pair,
+                    arrival = board?.arrivals?.firstOrNull { it.route == pair.route },
+                    showMissingArrival = showMissingArrivals,
+                    onRemove = { onRemove(pair) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteArrivalRow(
+    pair: SavedTransitRouteStopPair,
+    arrival: BusRouteArrival?,
+    showMissingArrival: Boolean,
+    onRemove: () -> Unit,
+) {
+    val loadedArrival = arrival as? BusRouteArrival.Loaded
+    val failedArrival = arrival as? BusRouteArrival.Failed
+    val firstBus = loadedArrival?.positions?.vehicles?.firstOrNull()
+    val secondBus = loadedArrival?.positions?.vehicles?.drop(1)?.firstOrNull()
+    val routeNumber = pair.route.routeNumber.value
+    val routeBadgeColors = resolveRouteBadgeColors(
+        route = pair.route,
+        arrival = arrival,
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RouteBadge(
+            routeNumber = routeNumber,
+            colors = routeBadgeColors,
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    modifier = Modifier.weight(1f, fill = false),
+                    text = routePrimaryText(
+                        firstBus = firstBus,
+                        failedArrival = failedArrival,
+                        showMissingArrival = showMissingArrival,
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (failedArrival == null) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (firstBus?.viaTurnaround == true) {
+                    TurnaroundPill()
+                }
+            }
+
+            secondBus?.let { bus ->
+                Text(
+                    text = "다음 ${bus.secondaryMessage()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            failedArrival?.let { failed ->
+                ErrorLine(text = failed.throwable.toDisplayMessage())
+            }
+
+            if (firstBus != null) {
+                Text(
+                    text = firstBus.currentLocationMessage(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "${routeNumber}번 삭제",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteBadge(
+    routeNumber: String,
+    colors: RouteBadgeColors,
+) {
+    Surface(
+        color = colors.container,
+        contentColor = colors.content,
+        shape = RoundedCornerShape(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = 54.dp)
+                .padding(horizontal = 7.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = routeNumber,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TurnaroundPill() {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = RoundedCornerShape(999.dp),
+    ) {
+        Text(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            text = "회차 전",
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ErrorLine(text: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            modifier = Modifier.size(14.dp),
+            imageVector = Icons.Filled.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun routePrimaryText(
+    firstBus: ApproachingBus?,
+    failedArrival: BusRouteArrival.Failed?,
+    showMissingArrival: Boolean,
+): String =
+    when {
+        firstBus != null -> firstBus.primaryMessage()
+        failedArrival != null -> "도착 정보 오류"
+        showMissingArrival -> "도착 정보 없음"
+        else -> "대기 중"
+    }
+
+private fun ApproachingBus.primaryMessage(): String =
+    if (viaTurnaround) {
+        "${stopsAway}정류장 후 도착(회차 전)"
+    } else {
+        arrivalMessage ?: "도착 메시지 없음"
+    }
+
+private fun ApproachingBus.secondaryMessage(): String =
+    estimatedArrivalSeconds?.formatArrivalDelay()
+        ?: arrivalMessage
+        ?: "${stopsAway}정류장 후"
+
+private fun ApproachingBus.currentLocationMessage(): String =
+    currentStopName?.let { "${it} 전" } ?: "현재 위치 정보 없음"
+
+private fun Int.formatArrivalDelay(): String {
+    val minutes = this / 60
+    val seconds = this % 60
+    return when {
+        minutes > 0 -> "${minutes}분 후"
+        seconds > 0 -> "${seconds}초 후"
+        else -> "곧 도착"
+    }
+}
+
+internal data class RouteBadgeColors(
+    val container: Color,
+    val content: Color,
+)
+
+internal fun resolveRouteBadgeColors(
+    route: TransitRouteRef,
+    arrival: BusRouteArrival? = null,
+): RouteBadgeColors {
+    val routeNumber = route.routeNumber.value.trim()
+    val routeType = route.routeType ?: arrival.toRouteType()
+    val provider = routeType?.provider ?: route.inferredProvider()
+
+    return when {
+        provider == BusDataProvider.SEOUL && routeNumber.startsWith("N", ignoreCase = true) ->
+            RouteBadgePalette.Night
+
+        provider == BusDataProvider.SEOUL ->
+            seoulRouteBadgeColors(routeType?.code ?: inferSeoulRouteTypeCode(routeNumber))
+
+        provider == BusDataProvider.TAGO ->
+            genericRouteBadgeColors(routeType)
+
+        else -> RouteBadgePalette.Unknown
+    }
+}
+
+private fun BusRouteArrival?.toRouteType(): TransitRouteType? {
+    val loaded = this as? BusRouteArrival.Loaded ?: return null
+    val routeTypeCode = loaded.positions.vehicles
+        .firstNotNullOfOrNull { bus -> bus.routeType?.takeIf(String::isNotBlank) }
+        ?: return null
+    return TransitRouteType(
+        provider = loaded.positions.provider,
+        code = routeTypeCode,
+    )
+}
+
+private fun TransitRouteRef.inferredProvider(): BusDataProvider? =
+    when {
+        providerIds.seoulBusRouteId?.isNotBlank() == true -> BusDataProvider.SEOUL
+        providerIds.tagoRouteId?.isNotBlank() == true -> BusDataProvider.TAGO
+        providerIds.gbisRouteId?.isNotBlank() == true -> BusDataProvider.GBIS
+        else -> null
+    }
+
+private fun seoulRouteBadgeColors(routeTypeCode: String?): RouteBadgeColors =
+    when (routeTypeCode?.trim()) {
+        "1" -> RouteBadgePalette.Airport
+        "2" -> RouteBadgePalette.Green
+        "3" -> RouteBadgePalette.Blue
+        "4" -> RouteBadgePalette.Green
+        "5" -> RouteBadgePalette.Yellow
+        "6" -> RouteBadgePalette.Red
+        "7" -> RouteBadgePalette.Incheon
+        "8" -> RouteBadgePalette.Gyeonggi
+        else -> RouteBadgePalette.Unknown
+    }
+
+private fun inferSeoulRouteTypeCode(routeNumber: String): String? {
+    val normalized = routeNumber.trim().uppercase()
+    if (normalized.startsWith("N")) {
+        return SEOUL_NIGHT_ROUTE_TYPE
+    }
+    if (!normalized.all(Char::isDigit)) {
+        return null
+    }
+
+    return when {
+        normalized.length == 4 && normalized.startsWith("9") -> SEOUL_METRO_ROUTE_TYPE
+        normalized.length == 4 -> SEOUL_BRANCH_ROUTE_TYPE
+        normalized.length in 1..3 -> SEOUL_TRUNK_ROUTE_TYPE
+        else -> null
+    }
+}
+
+private fun genericRouteBadgeColors(routeType: TransitRouteType?): RouteBadgeColors {
+    val text = listOfNotNull(routeType?.code, routeType?.name)
+        .joinToString(" ")
+    return when {
+        text.contains("순환") -> RouteBadgePalette.Yellow
+        text.contains("광역") || text.contains("급행") || text.contains("좌석") ->
+            RouteBadgePalette.Red
+        text.contains("간선") -> RouteBadgePalette.Blue
+        text.contains("지선") || text.contains("마을") || text.contains("일반") ->
+            RouteBadgePalette.Green
+        else -> RouteBadgePalette.Unknown
+    }
+}
+
+private object RouteBadgePalette {
+    val Airport = RouteBadgeColors(container = Color(0xFF00838F), content = Color.White)
+    val Blue = RouteBadgeColors(container = Color(0xFF1E5AA8), content = Color.White)
+    val Green = RouteBadgeColors(container = Color(0xFF2E7D32), content = Color.White)
+    val Yellow = RouteBadgeColors(container = Color(0xFFF9A825), content = Color(0xFF212121))
+    val Red = RouteBadgeColors(container = Color(0xFFC62828), content = Color.White)
+    val Night = RouteBadgeColors(container = Color(0xFF1B2A57), content = Color.White)
+    val Incheon = RouteBadgeColors(container = Color(0xFF1565C0), content = Color.White)
+    val Gyeonggi = RouteBadgeColors(container = Color(0xFFB71C1C), content = Color.White)
+    val Unknown = RouteBadgeColors(container = Color(0xFF6B7280), content = Color.White)
+}
+
+private const val SEOUL_NIGHT_ROUTE_TYPE = "N"
+private const val SEOUL_TRUNK_ROUTE_TYPE = "3"
+private const val SEOUL_BRANCH_ROUTE_TYPE = "4"
+private const val SEOUL_METRO_ROUTE_TYPE = "6"
+
+sealed interface ArrivalBoardsUiState {
+    data object Idle : ArrivalBoardsUiState
+    data object Loading : ArrivalBoardsUiState
+    data class Loaded(val boards: List<BusArrivalBoard>) : ArrivalBoardsUiState
+    data class Failed(val throwable: Throwable) : ArrivalBoardsUiState
+}
+
+@Composable
+private fun ArrivalBoardsUiState.statusColor(): Color =
+    when (this) {
+        is ArrivalBoardsUiState.Failed -> MaterialTheme.colorScheme.error
+        ArrivalBoardsUiState.Loading -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+private fun ArrivalBoardsUiState.statusText(): String =
+    when (this) {
+        ArrivalBoardsUiState.Idle -> "저장된 정류장을 추가하면 도착 정보를 볼 수 있습니다."
+        ArrivalBoardsUiState.Loading -> "불러오는 중..."
+        is ArrivalBoardsUiState.Failed -> "오류: ${throwable.toDisplayMessage()}"
+        is ArrivalBoardsUiState.Loaded -> "방금 갱신"
+    }
+
+fun Throwable.toDisplayMessage(): String =
+    when (this) {
+        is BusArrivalRepositoryException -> when (val currentReason = reason) {
+            is BusArrivalRepositoryException.Reason.MissingDataStore ->
+                "${currentReason.provider} API 키가 설정되지 않았습니다."
+
+            is BusArrivalRepositoryException.Reason.UnsupportedStop ->
+                "지원할 수 있는 provider ID가 없는 정류장입니다. (${currentReason.stop.displayId})"
+        }
+
+        is BusStopDataException -> when (val currentReason = reason) {
+            is BusStopDataException.Reason.ApiRejected ->
+                if (
+                    currentReason.provider == BusDataProvider.SEOUL &&
+                    currentReason.code == SEOUL_AUTH_FAILURE_CODE
+                ) {
+                    "서울 버스 API 인증 실패: local.properties에 SEOUL_BUS_SERVICE_KEY를 설정하세요. (${currentReason.providerMessage})"
+                } else {
+                    "${currentReason.provider} API 오류 ${currentReason.code}: ${currentReason.providerMessage}"
+                }
+
+            else -> message ?: currentReason.toString()
+        }
+
+        else -> message ?: javaClass.simpleName
+    }
+
+private data class SavedStopKey(
+    val city: TransitCity,
+    val stop: TransitStopRef,
+)
+
+private data class SavedStopGroup(
+    val stopCity: TransitCity,
+    val stop: TransitStopRef,
+    val pairs: List<SavedTransitRouteStopPair>,
+    val sortOrder: Int,
+) {
+    val key: SavedStopKey
+        get() = SavedStopKey(city = stopCity, stop = stop)
+}
+
+private fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStopGroup> =
+    groupBy { SavedStopKey(city = it.stopCity, stop = it.stop) }
+        .map { (key, pairs) ->
+            val sortedPairs = pairs.sortedWith(
+                compareBy<SavedTransitRouteStopPair> { it.sortOrder }
+                    .thenBy { it.id },
+            )
+            SavedStopGroup(
+                stopCity = key.city,
+                stop = key.stop,
+                pairs = sortedPairs,
+                sortOrder = sortedPairs.first().sortOrder,
+            )
+        }
+        .sortedWith(
+            compareBy<SavedStopGroup> { it.sortOrder }
+                .thenBy { it.stop.displayId },
+        )
+
+private const val SEOUL_AUTH_FAILURE_CODE = "7"
+
+@Preview(showBackground = true)
+@Composable
+private fun ArrivalTabContentPreview() {
+    TransitBoardTheme {
+        ArrivalTabContent(
+            pairs = PreviewSavedPairs,
+            arrivalState = ArrivalBoardsUiState.Loaded(PreviewArrivalBoards),
+            onRefresh = {},
+            onRemove = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ArrivalTabEmptyPreview() {
+    TransitBoardTheme {
+        ArrivalTabContent(
+            pairs = emptyList(),
+            arrivalState = ArrivalBoardsUiState.Idle,
+            onRefresh = {},
+            onRemove = {},
+        )
+    }
+}
+
+private val PreviewCity = TransitCity(
+    displayName = "서울특별시",
+    normalizedName = "seoul",
+    providerIds = ProviderCityIds(isSeoul = true),
+)
+
+private val PreviewStopA = TransitStopRef(
+    displayId = "09168",
+    displayName = "송천초등학교.미아뉴타운입구",
+    providerIds = ProviderStopIds(seoulArsId = "09168"),
+)
+
+private val PreviewStopB = TransitStopRef(
+    displayId = "01234",
+    displayName = "서울역버스환승센터",
+    providerIds = ProviderStopIds(seoulArsId = "01234"),
+)
+
+private val PreviewRoute104 = TransitRouteRef(
+    routeNumber = RouteNumber("104"),
+    providerIds = ProviderRouteIds(seoulBusRouteId = "100100009"),
+)
+
+private val PreviewRoute109 = TransitRouteRef(
+    routeNumber = RouteNumber("109"),
+    providerIds = ProviderRouteIds(seoulBusRouteId = "100100011"),
+)
+
+private val PreviewRouteBlue = TransitRouteRef(
+    routeNumber = RouteNumber("N16"),
+    providerIds = ProviderRouteIds(seoulBusRouteId = "100100020"),
+)
+
+private val PreviewSavedPairs = listOf(
+    previewSavedPair(id = 1L, stop = PreviewStopA, route = PreviewRoute104, sortOrder = 0),
+    previewSavedPair(id = 2L, stop = PreviewStopA, route = PreviewRoute109, sortOrder = 1),
+    previewSavedPair(id = 3L, stop = PreviewStopB, route = PreviewRouteBlue, sortOrder = 2),
+)
+
+private val PreviewArrivalBoards = listOf(
+    BusArrivalBoard(
+        city = PreviewCity,
+        stop = PreviewStopA,
+        arrivals = listOf(
+            BusRouteArrival.Loaded(
+                route = PreviewRoute104,
+                positions = previewPositions(
+                    stop = PreviewStopA,
+                    route = PreviewRoute104,
+                    targetStopOrder = 14,
+                    vehicles = listOf(
+                        previewBus(
+                            currentStopName = "삼양동사거리",
+                            currentStopOrder = 13,
+                            stopsAway = 1,
+                            arrivalMessage = "2분 1초후[1번째 전]",
+                            estimatedArrivalSeconds = 121,
+                        ),
+                        previewBus(
+                            vehicleId = "108032575",
+                            currentStopName = "미아사거리역",
+                            currentStopOrder = 10,
+                            stopsAway = 4,
+                            arrivalMessage = "7분 2초후[2번째 전]",
+                            estimatedArrivalSeconds = 422,
+                        ),
+                    ),
+                ),
+            ),
+            BusRouteArrival.Loaded(
+                route = PreviewRoute109,
+                positions = previewPositions(
+                    stop = PreviewStopA,
+                    route = PreviewRoute109,
+                    targetStopOrder = 3,
+                    vehicles = listOf(
+                        previewBus(
+                            vehicleId = "108032576",
+                            currentStopName = "우이동차고지",
+                            currentStopOrder = 27,
+                            stopsAway = 7,
+                            arrivalMessage = null,
+                            estimatedArrivalSeconds = null,
+                            viaTurnaround = true,
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    ),
+    BusArrivalBoard(
+        city = PreviewCity,
+        stop = PreviewStopB,
+        arrivals = listOf(
+            BusRouteArrival.Loaded(
+                route = PreviewRouteBlue,
+                positions = previewPositions(
+                    stop = PreviewStopB,
+                    route = PreviewRouteBlue,
+                    targetStopOrder = 8,
+                    vehicles = emptyList(),
+                ),
+            ),
+        ),
+    ),
+)
+
+private fun previewSavedPair(
+    id: Long,
+    stop: TransitStopRef,
+    route: TransitRouteRef,
+    sortOrder: Int,
+): SavedTransitRouteStopPair {
+    val pair = TransitRouteStopPair(
+        stopCity = PreviewCity,
+        stop = stop,
+        routeCity = PreviewCity,
+        route = route,
+    )
+    return SavedTransitRouteStopPair(
+        id = id,
+        stopCity = pair.stopCity,
+        stop = pair.stop,
+        routeCity = pair.routeCity,
+        route = pair.route,
+        sortOrder = sortOrder,
+        createdAtMillis = 0L,
+        updatedAtMillis = 0L,
+    )
+}
+
+private fun previewPositions(
+    stop: TransitStopRef,
+    route: TransitRouteRef,
+    targetStopOrder: Int,
+    vehicles: List<ApproachingBus>,
+): BusApproachPositions =
+    BusApproachPositions(
+        provider = BusDataProvider.SEOUL,
+        city = PreviewCity,
+        routeNumber = route.routeNumber,
+        stop = stop,
+        providerRouteId = route.providerIds.seoulBusRouteId ?: route.routeNumber.value,
+        targetStopOrder = targetStopOrder,
+        vehicles = vehicles,
+        fetchedAtMillis = 1_781_360_000_000L,
+    )
+
+private fun previewBus(
+    vehicleId: String = "108032574",
+    currentStopName: String?,
+    currentStopOrder: Int,
+    stopsAway: Int,
+    arrivalMessage: String?,
+    estimatedArrivalSeconds: Int?,
+    viaTurnaround: Boolean = false,
+): ApproachingBus =
+    ApproachingBus(
+        vehicleId = vehicleId,
+        plateNumber = null,
+        currentStopId = "09167",
+        currentStopName = currentStopName,
+        currentStopOrder = currentStopOrder,
+        stopsAway = stopsAway,
+        latitude = null,
+        longitude = null,
+        routeType = "3",
+        arrivalMessage = arrivalMessage,
+        estimatedArrivalSeconds = estimatedArrivalSeconds,
+        viaTurnaround = viaTurnaround,
+    )

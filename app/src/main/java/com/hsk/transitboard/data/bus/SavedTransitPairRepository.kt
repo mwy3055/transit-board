@@ -158,6 +158,9 @@ data class SavedTransitPairEntity(
     val routeTagoRouteId: String?,
     val routeSeoulBusRouteId: String?,
     val routeGbisRouteId: String?,
+    val routeTypeProvider: String?,
+    val routeTypeCode: String?,
+    val routeTypeName: String?,
     val sortOrder: Int,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
@@ -201,6 +204,9 @@ internal fun TransitRouteStopPair.toSavedTransitPairEntity(
         routeTagoRouteId = route.providerIds.tagoRouteId,
         routeSeoulBusRouteId = route.providerIds.seoulBusRouteId,
         routeGbisRouteId = route.providerIds.gbisRouteId,
+        routeTypeProvider = route.routeType?.provider?.name,
+        routeTypeCode = route.routeType?.code,
+        routeTypeName = route.routeType?.name,
         sortOrder = sortOrder,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
@@ -244,11 +250,24 @@ internal fun SavedTransitPairEntity.toDomain(): SavedTransitRouteStopPair =
                 seoulBusRouteId = routeSeoulBusRouteId,
                 gbisRouteId = routeGbisRouteId,
             ),
+            routeType = toTransitRouteType(),
         ),
         sortOrder = sortOrder,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
     )
+
+private fun SavedTransitPairEntity.toTransitRouteType(): TransitRouteType? {
+    val providerName = routeTypeProvider?.takeIf(String::isNotBlank) ?: return null
+    val code = routeTypeCode?.takeIf(String::isNotBlank) ?: return null
+    val provider = runCatching { BusDataProvider.valueOf(providerName) }.getOrNull()
+        ?: return null
+    return TransitRouteType(
+        provider = provider,
+        code = code,
+        name = routeTypeName?.takeIf(String::isNotBlank),
+    )
+}
 
 internal fun TransitRouteStopPair.toSavedTransitPairKeys(): SavedTransitPairKeys {
     val stopCityKey = stopCity.toTransitCityKey()

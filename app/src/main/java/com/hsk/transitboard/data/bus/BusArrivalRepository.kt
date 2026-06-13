@@ -25,6 +25,7 @@ data class BusArrivalQuery(
 data class TransitRouteRef(
     val routeNumber: RouteNumber,
     val providerIds: ProviderRouteIds = ProviderRouteIds(),
+    val routeType: TransitRouteType? = null,
 )
 
 data class BusArrivalBoard(

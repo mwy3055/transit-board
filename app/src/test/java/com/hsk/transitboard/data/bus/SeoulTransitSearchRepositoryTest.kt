@@ -23,6 +23,7 @@ class SeoulTransitSearchRepositoryTest {
                         <busRouteId>100100009</busRouteId>
                         <busRouteNm>104</busRouteNm>
                         <busRouteAbrv>104</busRouteAbrv>
+                        <routeType>3</routeType>
                         <stStationNm>Start</stStationNm>
                         <edStationNm>End</edStationNm>
                     </itemList>
@@ -36,6 +37,10 @@ class SeoulTransitSearchRepositoryTest {
 
         assertEquals(listOf("104"), result.routes.map { it.route.routeNumber.value })
         assertEquals("100100009", result.routes.single().route.providerIds.seoulBusRouteId)
+        assertEquals(
+            TransitRouteType(provider = BusDataProvider.SEOUL, code = "3"),
+            result.routes.single().route.routeType,
+        )
         assertEquals("104 (Start -> End)", result.routes.single().displayName)
         assertEquals(emptyList<TransitStopCandidate>(), result.stops)
         assertEquals("/api/rest/busRouteInfo/getBusRouteList", requests.single().url.encodedPath)
@@ -135,12 +140,14 @@ class SeoulTransitSearchRepositoryTest {
                         <arsId>09168</arsId>
                         <busRouteId>100100009</busRouteId>
                         <rtNm>104</rtNm>
+                        <routeType>3</routeType>
                         <adirection>서울역버스환승센터</adirection>
                     </itemList>
                     <itemList>
                         <arsId>09168</arsId>
                         <busRouteId>100100014</busRouteId>
                         <rtNm>109</rtNm>
+                        <routeType>4</routeType>
                         <adirection>광화문</adirection>
                     </itemList>
                     """.trimIndent(),
@@ -161,9 +168,209 @@ class SeoulTransitSearchRepositoryTest {
 
         assertEquals(listOf("104", "109"), routes.map { it.route.routeNumber.value })
         assertEquals(listOf("100100009", "100100014"), routes.map { it.route.providerIds.seoulBusRouteId })
+        assertEquals(
+            listOf(
+                TransitRouteType(provider = BusDataProvider.SEOUL, code = "3"),
+                TransitRouteType(provider = BusDataProvider.SEOUL, code = "4"),
+            ),
+            routes.map { it.route.routeType },
+        )
         assertEquals("104 (서울역버스환승센터)", routes.first().displayName)
         assertEquals("/api/rest/stationinfo/getStationByUid", requests.single().url.encodedPath)
         assertEquals("09168", requests.single().url.parameters["arsId"])
+    }
+
+    @Test
+    fun `adds direction hints that distinguish duplicate stop names`() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(itemXml = "", headerCode = "4", headerMessage = "No data"),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <stId>100000001</stId>
+                        <stNm>Shared Stop</stNm>
+                        <arsId>11111</arsId>
+                    </itemList>
+                    <itemList>
+                        <stId>100000002</stId>
+                        <stNm>Shared Stop</stNm>
+                        <arsId>22222</arsId>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>11111</arsId>
+                        <busRouteId>route-104-a</busRouteId>
+                        <rtNm>104</rtNm>
+                        <adirection>North Terminal</adirection>
+                    </itemList>
+                    <itemList>
+                        <arsId>11111</arsId>
+                        <busRouteId>route-109-a</busRouteId>
+                        <rtNm>109</rtNm>
+                        <adirection>Downtown</adirection>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>22222</arsId>
+                        <busRouteId>route-104-b</busRouteId>
+                        <rtNm>104</rtNm>
+                        <adirection>South Terminal</adirection>
+                    </itemList>
+                    <itemList>
+                        <arsId>22222</arsId>
+                        <busRouteId>route-109-b</busRouteId>
+                        <rtNm>109</rtNm>
+                        <adirection>Uptown</adirection>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+            capturedRequests = requests,
+        )
+
+        val result = repository.search("Shared")
+
+        assertEquals(listOf("11111", "22222"), result.stops.map { it.stop.displayId })
+        assertEquals(
+            listOf(
+                TransitStopDirectionHint(routeNumber = "104", destination = "North Terminal"),
+                TransitStopDirectionHint(routeNumber = "109", destination = "Downtown"),
+            ),
+            result.stops[0].directionHints,
+        )
+        assertEquals(
+            listOf(
+                TransitStopDirectionHint(routeNumber = "104", destination = "South Terminal"),
+                TransitStopDirectionHint(routeNumber = "109", destination = "Uptown"),
+            ),
+            result.stops[1].directionHints,
+        )
+        assertEquals(
+            listOf(
+                "/api/rest/busRouteInfo/getBusRouteList",
+                "/api/rest/stationinfo/getStationByName",
+                "/api/rest/stationinfo/getStationByUid",
+                "/api/rest/stationinfo/getStationByUid",
+            ),
+            requests.map { it.url.encodedPath },
+        )
+        assertEquals("11111", requests[2].url.parameters["arsId"])
+        assertEquals("22222", requests[3].url.parameters["arsId"])
+    }
+
+    @Test
+    fun `does not fetch direction hints for a single stop name result`() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(itemXml = "", headerCode = "4", headerMessage = "No data"),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <stId>100000001</stId>
+                        <stNm>Solo Stop</stNm>
+                        <arsId>11111</arsId>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+            capturedRequests = requests,
+        )
+
+        val result = repository.search("Solo")
+
+        assertEquals(listOf("11111"), result.stops.map { it.stop.displayId })
+        assertEquals(emptyList<TransitStopDirectionHint>(), result.stops.single().directionHints)
+        assertEquals(
+            listOf(
+                "/api/rest/busRouteInfo/getBusRouteList",
+                "/api/rest/stationinfo/getStationByName",
+            ),
+            requests.map { it.url.encodedPath },
+        )
+    }
+
+    @Test
+    fun `falls back to first routes when duplicate stops have no distinguishing common route`() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(itemXml = "", headerCode = "4", headerMessage = "No data"),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <stId>100000001</stId>
+                        <stNm>Shared Stop</stNm>
+                        <arsId>11111</arsId>
+                    </itemList>
+                    <itemList>
+                        <stId>100000002</stId>
+                        <stNm>Shared Stop</stNm>
+                        <arsId>22222</arsId>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>11111</arsId>
+                        <busRouteId>route-104-a</busRouteId>
+                        <rtNm>104</rtNm>
+                        <adirection>Same Terminal</adirection>
+                    </itemList>
+                    <itemList>
+                        <arsId>11111</arsId>
+                        <busRouteId>route-105-a</busRouteId>
+                        <rtNm>105</rtNm>
+                        <adirection>West Terminal</adirection>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>22222</arsId>
+                        <busRouteId>route-104-b</busRouteId>
+                        <rtNm>104</rtNm>
+                        <adirection>Same Terminal</adirection>
+                    </itemList>
+                    <itemList>
+                        <arsId>22222</arsId>
+                        <busRouteId>route-106-b</busRouteId>
+                        <rtNm>106</rtNm>
+                        <adirection>East Terminal</adirection>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+            capturedRequests = requests,
+        )
+
+        val result = repository.search("Shared")
+
+        assertEquals(
+            listOf(
+                TransitStopDirectionHint(routeNumber = "104", destination = "Same Terminal"),
+                TransitStopDirectionHint(routeNumber = "105", destination = "West Terminal"),
+            ),
+            result.stops[0].directionHints,
+        )
+        assertEquals(
+            listOf(
+                TransitStopDirectionHint(routeNumber = "104", destination = "Same Terminal"),
+                TransitStopDirectionHint(routeNumber = "106", destination = "East Terminal"),
+            ),
+            result.stops[1].directionHints,
+        )
+        assertEquals(4, requests.size)
     }
 
     private fun createRepository(

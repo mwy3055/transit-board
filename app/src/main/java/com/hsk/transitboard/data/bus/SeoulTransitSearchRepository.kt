@@ -73,13 +73,18 @@ class SeoulTransitSearchRepository(
 
             query.all(Char::isDigit) -> emptyList()
 
-            else ->
-                requestItems(
-                    endpoint = "stationinfo/getStationByName",
-                    parameters = mapOf("stSrch" to query),
-                ).mapNotNull { item -> item.toStopCandidateFromStationName() }
-                    .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
+            else -> searchStopsByName(query)
         }
+
+    private suspend fun searchStopsByName(query: String): List<TransitStopCandidate> {
+        val stops = requestItems(
+            endpoint = "stationinfo/getStationByName",
+            parameters = mapOf("stSrch" to query),
+        ).mapNotNull { item -> item.toStopCandidateFromStationName() }
+            .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
+
+        return stops.withDirectionHintsForDuplicateNames()
+    }
 
     private suspend fun requestItems(
         endpoint: String,
@@ -132,6 +137,88 @@ class SeoulTransitSearchRepository(
         }
     }
 
+    private suspend fun List<TransitStopCandidate>.withDirectionHintsForDuplicateNames(): List<TransitStopCandidate> {
+        val duplicateGroups = groupBy { it.directionHintGroupKey() }
+            .filterValues { it.size > 1 }
+
+        if (duplicateGroups.isEmpty()) {
+            return this
+        }
+
+        val hintsByStopKey = duplicateGroups.values
+            .flatten()
+            .distinctBy { it.stop.directionHintStopKey() }
+            .associate { stop ->
+                val hints = runCatching {
+                    val arsId = stop.stop.providerIds.seoulArsId
+                        ?: stop.stop.displayId
+                    fetchDirectionHints(arsId)
+                }.getOrDefault(emptyList())
+
+                stop.stop.directionHintStopKey() to hints
+            }
+
+        return map { stop ->
+            val group = duplicateGroups[stop.directionHintGroupKey()]
+                ?: return@map stop
+            val hints = selectDirectionHints(
+                stop = stop,
+                group = group,
+                hintsByStopKey = hintsByStopKey,
+            )
+
+            if (hints.isEmpty()) {
+                stop
+            } else {
+                stop.copy(directionHints = hints)
+            }
+        }
+    }
+
+    private suspend fun fetchDirectionHints(arsId: String): List<TransitStopDirectionHint> =
+        requestItems(
+            endpoint = "stationinfo/getStationByUid",
+            parameters = mapOf("arsId" to arsId),
+        ).mapNotNull { item ->
+            val routeNumber = item.text("rtNm") ?: item.text("busRouteAbrv") ?: return@mapNotNull null
+            val destination = item.text("adirection") ?: return@mapNotNull null
+            TransitStopDirectionHint(
+                routeNumber = routeNumber,
+                destination = destination,
+            )
+        }.distinctBy { it.routeNumber }
+
+    private fun selectDirectionHints(
+        stop: TransitStopCandidate,
+        group: List<TransitStopCandidate>,
+        hintsByStopKey: Map<String, List<TransitStopDirectionHint>>,
+    ): List<TransitStopDirectionHint> {
+        val groupHints = group.map { groupedStop ->
+            hintsByStopKey[groupedStop.stop.directionHintStopKey()].orEmpty()
+        }
+        val routeOrder = groupHints
+            .flatten()
+            .map { it.routeNumber }
+            .distinct()
+        val distinguishingRouteNumbers = routeOrder.filter { routeNumber ->
+            val destinations = groupHints.mapNotNull { hints ->
+                hints.firstOrNull { it.routeNumber == routeNumber }?.destination
+            }
+
+            destinations.size == group.size && destinations.distinct().size > 1
+        }
+        val ownHints = hintsByStopKey[stop.stop.directionHintStopKey()].orEmpty()
+        val distinguishingHints = distinguishingRouteNumbers
+            .take(MAX_DIRECTION_HINTS)
+            .mapNotNull { routeNumber ->
+                ownHints.firstOrNull { it.routeNumber == routeNumber }
+            }
+
+        return distinguishingHints.ifEmpty {
+            ownHints.take(MAX_DIRECTION_HINTS)
+        }
+    }
+
     private fun Element.toRouteCandidateFromRouteSearch(): TransitRouteCandidate? {
         val busRouteId = text("busRouteId") ?: return null
         val routeNumber = text("busRouteNm") ?: text("busRouteAbrv") ?: return null
@@ -140,6 +227,7 @@ class SeoulTransitSearchRepository(
         return routeCandidate(
             routeNumber = routeNumber,
             busRouteId = busRouteId,
+            routeType = text("routeType"),
             displayName = buildRouteDisplayName(routeNumber, start, end),
         )
     }
@@ -151,6 +239,7 @@ class SeoulTransitSearchRepository(
         return routeCandidate(
             routeNumber = routeNumber,
             busRouteId = busRouteId,
+            routeType = text("routeType"),
             displayName = buildRouteDisplayName(routeNumber, null, direction),
         )
     }
@@ -191,6 +280,7 @@ class SeoulTransitSearchRepository(
     private fun routeCandidate(
         routeNumber: String,
         busRouteId: String,
+        routeType: String?,
         displayName: String,
     ): TransitRouteCandidate =
         TransitRouteCandidate(
@@ -198,6 +288,12 @@ class SeoulTransitSearchRepository(
             route = TransitRouteRef(
                 routeNumber = RouteNumber(routeNumber),
                 providerIds = ProviderRouteIds(seoulBusRouteId = busRouteId),
+                routeType = routeType?.let { code ->
+                    TransitRouteType(
+                        provider = PROVIDER,
+                        code = code,
+                    )
+                },
             ),
             displayName = displayName,
         )
@@ -282,6 +378,12 @@ class SeoulTransitSearchRepository(
             this
         }
 
+    private fun TransitStopCandidate.directionHintGroupKey(): String =
+        "${city.normalizedName}:${displayName}"
+
+    private fun TransitStopRef.directionHintStopKey(): String =
+        providerIds.seoulArsId ?: displayId
+
     private fun String?.hasText(): Boolean =
         !isNullOrBlank()
 
@@ -290,6 +392,7 @@ class SeoulTransitSearchRepository(
         private const val SUCCESS_CODE = "0"
         private const val NO_RESULT_CODE = "4"
         private const val SEOUL_ARS_ID_LENGTH = 5
+        private const val MAX_DIRECTION_HINTS = 2
         private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
 
         val SEOUL_CITY = TransitCity(

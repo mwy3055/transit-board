@@ -21,9 +21,15 @@ data class TransitRouteCandidate(
     val displayName: String = "${route.routeNumber.value}번",
 )
 
+data class TransitStopDirectionHint(
+    val routeNumber: String,
+    val destination: String,
+)
+
 data class TransitStopCandidate(
     val city: TransitCity,
     val stop: TransitStopRef,
+    val directionHints: List<TransitStopDirectionHint> = emptyList(),
 ) {
     val displayName: String
         get() = stop.displayName ?: stop.displayId
@@ -88,12 +94,17 @@ class FakeTransitSearchRepository : TransitSearchRepository {
     private fun route(
         number: String,
         seoulBusRouteId: String,
+        routeTypeCode: String = SEOUL_TRUNK_ROUTE_TYPE,
     ): TransitRouteCandidate =
         TransitRouteCandidate(
             city = city,
             route = TransitRouteRef(
                 routeNumber = RouteNumber(number),
                 providerIds = ProviderRouteIds(seoulBusRouteId = seoulBusRouteId),
+                routeType = TransitRouteType(
+                    provider = BusDataProvider.SEOUL,
+                    code = routeTypeCode,
+                ),
             ),
         )
 
@@ -124,4 +135,8 @@ class FakeTransitSearchRepository : TransitSearchRepository {
         } else {
             this
         }
+
+    private companion object {
+        const val SEOUL_TRUNK_ROUTE_TYPE = "3"
+    }
 }

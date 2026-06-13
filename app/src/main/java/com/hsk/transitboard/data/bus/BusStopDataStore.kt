@@ -114,6 +114,16 @@ enum class BusDataProvider {
     GBIS,
 }
 
+data class TransitRouteType(
+    val provider: BusDataProvider,
+    val code: String,
+    val name: String? = null,
+) {
+    init {
+        require(code.isNotBlank()) { "route type code must not be blank." }
+    }
+}
+
 class BusStopDataException(
     val reason: Reason,
     message: String,

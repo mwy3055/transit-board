@@ -33,6 +33,34 @@ class SavedTransitPairRepositoryTest {
     }
 
     @Test
+    fun `round trip preserves route type`() {
+        val routeType = TransitRouteType(
+            provider = BusDataProvider.SEOUL,
+            code = "3",
+            name = "간선",
+        )
+        val pair = TransitRouteStopPair(
+            stopCity = seoul,
+            stop = seoulStop,
+            routeCity = seoul,
+            route = route(
+                number = "104",
+                seoulBusRouteId = "100100009",
+                routeType = routeType,
+            ),
+        )
+
+        val saved = pair.toSavedTransitPairEntity(
+            sortOrder = 3,
+            createdAtMillis = 100L,
+            updatedAtMillis = 200L,
+        ).copy(id = 42L).toDomain()
+
+        assertEquals(routeType, saved.route.routeType)
+        assertEquals(pair, saved.pair)
+    }
+
+    @Test
     fun `stores same route number at same stop when route cities differ`() = runTest {
         val repository = DefaultSavedTransitPairRepository(
             dao = FakeSavedTransitPairDao(),
@@ -183,6 +211,7 @@ class SavedTransitPairRepositoryTest {
         number: String,
         seoulBusRouteId: String? = null,
         gbisRouteId: String? = null,
+        routeType: TransitRouteType? = null,
     ): TransitRouteRef =
         TransitRouteRef(
             routeNumber = RouteNumber(number),
@@ -190,5 +219,6 @@ class SavedTransitPairRepositoryTest {
                 seoulBusRouteId = seoulBusRouteId,
                 gbisRouteId = gbisRouteId,
             ),
+            routeType = routeType,
         )
 }

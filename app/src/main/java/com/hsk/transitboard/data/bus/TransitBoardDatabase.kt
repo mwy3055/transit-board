@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SavedTransitPairEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class TransitBoardDatabase : RoomDatabase() {
@@ -23,9 +25,19 @@ abstract class TransitBoardDatabase : RoomDatabase() {
                     context.applicationContext,
                     TransitBoardDatabase::class.java,
                     DATABASE_NAME,
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
 
         private const val DATABASE_NAME = "transit-board.db"
+
+        internal val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN routeTypeProvider TEXT")
+                db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN routeTypeCode TEXT")
+                db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN routeTypeName TEXT")
+            }
+        }
     }
 }
