@@ -1,5 +1,11 @@
 package com.hsk.transitboard
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
@@ -27,7 +35,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -204,12 +216,26 @@ private fun StopArrivalCardsContent(
         else -> emptyMap()
     }
 
+    var collapsedStopKeys by rememberSaveable {
+        mutableStateOf(emptyList<String>())
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         stopGroups.forEach { group ->
+            val expansionKey = group.expansionKey
+            val expanded = expansionKey !in collapsedStopKeys
             StopArrivalCard(
                 group = group,
                 board = boardsByStop[group.key],
+                expanded = expanded,
                 showMissingArrivals = arrivalState is ArrivalBoardsUiState.Loaded,
+                onExpandedChange = { nextExpanded ->
+                    collapsedStopKeys = if (nextExpanded) {
+                        collapsedStopKeys - expansionKey
+                    } else {
+                        (collapsedStopKeys + expansionKey).distinct()
+                    }
+                },
                 onRemove = onRemove,
             )
         }
@@ -220,7 +246,9 @@ private fun StopArrivalCardsContent(
 private fun StopArrivalCard(
     group: SavedStopGroup,
     board: BusArrivalBoard?,
+    expanded: Boolean,
     showMissingArrivals: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     ElevatedCard(
@@ -229,36 +257,93 @@ private fun StopArrivalCard(
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = group.stop.displayName ?: group.stop.displayId,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${group.stopCity.displayName} · ${group.stop.displayId}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            StopArrivalCardHeader(
+                group = group,
+                expanded = expanded,
+                onExpandedChange = onExpandedChange,
+            )
 
-            group.pairs.forEachIndexed { index, pair ->
-                if (index > 0) {
-                    HorizontalDivider()
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 220),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(
+                    animationSpec = tween(durationMillis = 140, delayMillis = 40),
+                ),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 180),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(
+                    animationSpec = tween(durationMillis = 100),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    group.pairs.forEachIndexed { index, pair ->
+                        if (index > 0) {
+                            HorizontalDivider()
+                        }
+                        RouteArrivalRow(
+                            pair = pair,
+                            arrival = board?.arrivals?.firstOrNull { it.route == pair.route },
+                            showMissingArrival = showMissingArrivals,
+                            onRemove = { onRemove(pair) },
+                        )
+                    }
                 }
-                RouteArrivalRow(
-                    pair = pair,
-                    arrival = board?.arrivals?.firstOrNull { it.route == pair.route },
-                    showMissingArrival = showMissingArrivals,
-                    onRemove = { onRemove(pair) },
-                )
             }
+        }
+    }
+}
+
+@Composable
+private fun StopArrivalCardHeader(
+    group: SavedStopGroup,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = group.stop.displayName ?: group.stop.displayId,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${group.stopCity.displayName} · ${group.stop.displayId} · ${group.pairs.size}개 노선",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        IconButton(onClick = { onExpandedChange(!expanded) }) {
+            Icon(
+                imageVector = if (expanded) {
+                    Icons.Filled.ExpandLess
+                } else {
+                    Icons.Filled.ExpandMore
+                },
+                contentDescription = if (expanded) {
+                    "정류장 접기"
+                } else {
+                    "정류장 펼치기"
+                },
+            )
         }
     }
 }
@@ -632,6 +717,16 @@ private data class SavedStopGroup(
     val key: SavedStopKey
         get() = SavedStopKey(city = stopCity, stop = stop)
 }
+
+private val SavedStopGroup.expansionKey: String
+    get() {
+        val providerStopKey = stop.providerIds.seoulArsId
+            ?: stop.providerIds.seoulStationId
+            ?: stop.providerIds.tagoNodeId
+            ?: stop.providerIds.gbisStationId
+            ?: stop.displayId
+        return "${stopCity.normalizedName}:$providerStopKey"
+    }
 
 private fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStopGroup> =
     groupBy { SavedStopKey(city = it.stopCity, stop = it.stop) }
