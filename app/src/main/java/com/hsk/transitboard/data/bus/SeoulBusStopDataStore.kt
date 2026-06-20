@@ -189,7 +189,7 @@ class SeoulBusStopDataStore(
     ): ApproachingBus? {
         val arrivalMessage = text("arrmsg$index")?.takeIf(String::isNotBlank)
             ?: return null
-        if (arrivalMessage == NO_ARRIVAL_MESSAGE) {
+        if (arrivalMessage in NO_ARRIVAL_MESSAGES) {
             return null
         }
         val estimatedArrivalSeconds = int("exps$index")?.takeIf { it > 0 }
@@ -296,8 +296,8 @@ class SeoulBusStopDataStore(
 
     companion object {
         private val PROVIDER = BusDataProvider.SEOUL
+        private val NO_ARRIVAL_MESSAGES = setOf("없음", "출발대기")
         private const val SUCCESS_CODE = "0"
-        private const val NO_ARRIVAL_MESSAGE = "없음"
         private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
 
         private fun createDefaultHttpClient(): HttpClient =

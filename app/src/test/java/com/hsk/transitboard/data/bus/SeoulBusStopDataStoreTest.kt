@@ -119,6 +119,85 @@ class SeoulBusStopDataStoreTest {
     }
 
     @Test
+    fun `uses turnaround bus when next target arrival is waiting to depart`() = runTest {
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09166</arsId>
+                        <stId>111000000</stId>
+                        <stNm>Start</stNm>
+                        <staOrd>1</staOrd>
+                    </itemList>
+                    <itemList>
+                        <arsId>09167</arsId>
+                        <stId>111000001</stId>
+                        <stNm>Second</stNm>
+                        <staOrd>2</staOrd>
+                    </itemList>
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <stId>111000002</stId>
+                        <stNm>Target</stNm>
+                        <staOrd>3</staOrd>
+                        <routeType>3</routeType>
+                        <arrmsg1>1 minute 56 seconds</arrmsg1>
+                        <vehId1>1111</vehId1>
+                        <stationNm1>Previous Bus Stop</stationNm1>
+                        <sectOrd1>2</sectOrd1>
+                        <arrmsg2>출발대기</arrmsg2>
+                        <vehId2>9999</vehId2>
+                        <stationNm2>Returning Bus Stop</stationNm2>
+                        <sectOrd2>6</sectOrd2>
+                    </itemList>
+                    <itemList>
+                        <arsId>09169</arsId>
+                        <staOrd>10</staOrd>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val result = store.getApproachingBuses(seoulQuery())
+
+        assertEquals(listOf("1111", "9999"), result.vehicles.map { it.vehicleId })
+        assertEquals(listOf("1 minute 56 seconds", null), result.vehicles.map { it.arrivalMessage })
+        assertEquals(listOf(1, 7), result.vehicles.map { it.stopsAway })
+        assertEquals(listOf(false, true), result.vehicles.map { it.viaTurnaround })
+    }
+
+    @Test
+    fun `returns empty when departure waiting has no vehicle identity or station name`() = runTest {
+        val store = createStore(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <stId>111000002</stId>
+                        <stNm>Target</stNm>
+                        <staOrd>3</staOrd>
+                        <routeType>3</routeType>
+                        <arrmsg1>출발대기</arrmsg1>
+                        <sectOrd1>6</sectOrd1>
+                    </itemList>
+                    <itemList>
+                        <arsId>09169</arsId>
+                        <staOrd>10</staOrd>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val result = store.getApproachingBuses(seoulQuery())
+
+        assertEquals(emptyList<ApproachingBus>(), result.vehicles)
+    }
+
+    @Test
     fun `deduplicates Seoul turnaround buses by vehicle id`() = runTest {
         val store = createStore(
             responses = listOf(
