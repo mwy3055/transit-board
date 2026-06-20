@@ -8,27 +8,45 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,9 +57,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.BusArrivalBoard
 import com.hsk.transitboard.data.bus.BusArrivalQuery
@@ -312,6 +334,14 @@ private fun TransitBoardHome(
         )
     }
 
+    fun removeSavedPair(pair: SavedTransitRouteStopPair) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                savedPairRepository.deletePair(pair.id)
+            }
+        }
+    }
+
     var selectedTabIndex by rememberSaveable {
         mutableIntStateOf(TransitHomeTab.Arrivals.ordinal)
     }
@@ -362,6 +392,7 @@ private fun TransitBoardHome(
                 searchText = searchText,
                 searchResults = searchResults,
                 searchErrorMessage = searchErrorMessage,
+                savedPairs = selectedPairs,
                 routePicker = routePicker,
                 stopPicker = stopPicker,
                 onSearchTextChange = { searchText = it },
@@ -372,6 +403,7 @@ private fun TransitBoardHome(
                 onClearStopPicker = { stopPicker = null },
                 onRouteStopSelected = ::addRouteStopPair,
                 onStopRouteSelected = ::addStopRoutePair,
+                onSavedPairRemove = ::removeSavedPair,
             )
         }
     }
@@ -392,6 +424,7 @@ private fun AddPairTabContent(
     searchText: String,
     searchResults: TransitSearchResults,
     searchErrorMessage: String?,
+    savedPairs: List<SavedTransitRouteStopPair>,
     routePicker: RouteStopPickerState?,
     stopPicker: StopRoutePickerState?,
     onSearchTextChange: (String) -> Unit,
@@ -402,25 +435,35 @@ private fun AddPairTabContent(
     onClearStopPicker: () -> Unit,
     onRouteStopSelected: (RouteStopPickerState, TransitStopCandidate, () -> Unit) -> Unit,
     onStopRouteSelected: (StopRoutePickerState, TransitRouteCandidate, () -> Unit) -> Unit,
+    onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = "정류장과 노선 추가",
-            style = MaterialTheme.typography.titleLarge,
+        AddPairHeader(
+            searchText = searchText,
+            searchResults = searchResults,
+            searchErrorMessage = searchErrorMessage,
         )
-        TextField(
+        OutlinedTextField(
             modifier = Modifier.fillMaxWidth(),
             value = searchText,
             onValueChange = onSearchTextChange,
-            label = { Text("정류장명, 정류장번호, 노선번호") },
+            label = { Text("검색어") },
+            placeholder = { Text("104, 09168, 삼양") },
             singleLine = true,
+            shape = RoundedCornerShape(8.dp),
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                )
+            },
             trailingIcon = {
                 if (searchText.isNotEmpty()) {
                     IconButton(
@@ -429,18 +472,17 @@ private fun AddPairTabContent(
                         },
                         onClick = onClearSearch,
                     ) {
-                        Text(text = "X")
+                        Icon(
+                            imageVector = Icons.Filled.Clear,
+                            contentDescription = null,
+                        )
                     }
                 }
             },
         )
 
-        SearchHelpText(searchText = searchText)
         searchErrorMessage?.let { message ->
-            Text(
-                text = message,
-                color = MaterialTheme.colorScheme.error,
-            )
+            SearchErrorBanner(message = message)
         }
 
         SearchResultsContent(
@@ -454,28 +496,106 @@ private fun AddPairTabContent(
     routePicker?.let { picker ->
         RouteStopPickerSheet(
             state = picker,
+            savedPairs = savedPairs,
             onDismiss = onClearRoutePicker,
             onStopSelected = { stop ->
                 onRouteStopSelected(picker, stop, onClearRoutePicker)
             },
+            onSavedPairRemove = onSavedPairRemove,
         )
     }
 
     stopPicker?.let { picker ->
         StopRoutePickerSheet(
             state = picker,
+            savedPairs = savedPairs,
             onDismiss = onClearStopPicker,
             onRouteSelected = { route ->
                 onStopRouteSelected(picker, route, onClearStopPicker)
             },
+            onSavedPairRemove = onSavedPairRemove,
         )
     }
 }
 
 @Composable
-private fun SearchHelpText(searchText: String) {
-    if (searchText.isBlank()) {
-        Text(text = "예: 104, 09168, 삼양")
+private fun AddPairHeader(
+    searchText: String,
+    searchResults: TransitSearchResults,
+    searchErrorMessage: String?,
+) {
+    val statusText = when {
+        searchErrorMessage != null -> "검색 오류"
+        searchText.isBlank() -> "노선번호 · 정류장번호 · 정류장명"
+        else -> "${searchResults.routes.size}개 노선 · ${searchResults.stops.size}개 정류장"
+    }
+    val chips = if (searchText.isBlank()) {
+        listOf("노선번호", "정류장번호", "정류장명")
+    } else {
+        listOf("${searchResults.routes.size}개 노선", "${searchResults.stops.size}개 정류장")
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "검색/추가",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (searchErrorMessage == null) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            chips.forEach { chip ->
+                AddPairChip(text = chip)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddPairChip(text: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(999.dp),
+    ) {
+        Text(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+@Composable
+private fun SearchErrorBanner(message: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Text(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -487,36 +607,125 @@ private fun SearchResultsContent(
     onStopSelected: (TransitStopCandidate) -> Unit,
 ) {
     if (results.routes.isEmpty() && results.stops.isEmpty()) {
-        if (searchText.isNotBlank()) {
-            Text(text = "검색 결과 없음")
-        }
+        SearchStateMessage(
+            icon = if (searchText.isBlank()) Icons.Filled.Search else Icons.Filled.DirectionsBus,
+            title = if (searchText.isBlank()) "검색어를 입력하세요" else "검색 결과 없음",
+            body = if (searchText.isBlank()) "104, 09168, 삼양" else "다른 정류장명이나 노선번호로 다시 검색해 보세요.",
+        )
         return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (results.routes.isNotEmpty()) {
             val routeLabels = routeCandidateLabels(results.routes)
-            Text(text = "노선 후보", style = MaterialTheme.typography.titleMedium)
-            results.routes.forEachIndexed { index, route ->
-                CandidateListItem(
-                    label = routeLabels[index],
-                    secondary = route.city.displayName,
-                    action = "정류장 선택",
-                    onClick = { onRouteSelected(route) },
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchResultSectionHeader(
+                    title = "노선 후보",
+                    count = results.routes.size,
                 )
+                results.routes.forEachIndexed { index, route ->
+                    CandidateListItem(
+                        label = routeLabels[index],
+                        secondary = route.city.displayName,
+                        action = "정류장 선택",
+                        actionIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                        visual = CandidateVisual.Route(
+                            number = routeDisplayNumber(route.route.routeNumber.value),
+                            colors = resolveRouteBadgeColors(route.route),
+                        ),
+                        onClick = { onRouteSelected(route) },
+                    )
+                }
             }
         }
 
         if (results.stops.isNotEmpty()) {
-            Text(text = "정류장 후보", style = MaterialTheme.typography.titleMedium)
-            results.stops.forEach { stop ->
-                CandidateListItem(
-                    label = "${stop.displayName} (${stop.stop.displayId})",
-                    secondary = stop.searchResultSecondaryText(),
-                    action = "노선 선택",
-                    onClick = { onStopSelected(stop) },
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchResultSectionHeader(
+                    title = "정류장 후보",
+                    count = results.stops.size,
+                )
+                results.stops.forEach { stop ->
+                    CandidateListItem(
+                        label = "${stop.displayName} (${stop.stop.displayId})",
+                        secondary = stop.searchResultSecondaryText(),
+                        action = "노선 선택",
+                        actionIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                        visual = CandidateVisual.Stop,
+                        onClick = { onStopSelected(stop) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultSectionHeader(
+    title: String,
+    count: Int,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            modifier = Modifier.weight(1f),
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "${count}개",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SearchStateMessage(
+    icon: ImageVector,
+    title: String,
+    body: String,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 40.dp, bottom = 24.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Icon(
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .size(28.dp),
+                    imageVector = icon,
+                    contentDescription = null,
                 )
             }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -524,23 +733,121 @@ private fun SearchResultsContent(
 @Composable
 private fun CandidateListItem(
     label: String,
-    secondary: String,
+    secondary: String?,
     action: String,
+    actionIcon: ImageVector,
+    isRemoveAction: Boolean = false,
+    visual: CandidateVisual,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = label, style = MaterialTheme.typography.titleMedium)
-            Text(text = secondary)
-            Button(onClick = onClick) {
-                Text(text = action)
+            CandidateVisualBadge(visual = visual)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                secondary?.takeIf(String::isNotBlank)?.let { secondaryText ->
+                    Text(
+                        text = secondaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Button(
+                onClick = onClick,
+                colors = if (isRemoveAction) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        modifier = Modifier.size(16.dp),
+                        imageVector = actionIcon,
+                        contentDescription = null,
+                    )
+                    Text(text = action)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun CandidateVisualBadge(visual: CandidateVisual) {
+    val colors = when (visual) {
+        is CandidateVisual.Route -> visual.colors
+        CandidateVisual.Stop -> RouteBadgeColors(
+            container = MaterialTheme.colorScheme.tertiaryContainer,
+            content = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+    }
+
+    Surface(
+        color = colors.container,
+        contentColor = colors.content,
+        shape = RoundedCornerShape(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = 54.dp)
+                .padding(horizontal = 7.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (visual) {
+                is CandidateVisual.Route -> Text(
+                    text = visual.number,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                CandidateVisual.Stop -> Icon(
+                    modifier = Modifier.size(20.dp),
+                    imageVector = Icons.Filled.Place,
+                    contentDescription = null,
+                )
+            }
+        }
+    }
+}
+
+private sealed class CandidateVisual {
+    data class Route(
+        val number: String,
+        val colors: RouteBadgeColors,
+    ) : CandidateVisual()
+
+    object Stop : CandidateVisual()
 }
 
 private fun TransitStopCandidate.searchResultSecondaryText(): String {
@@ -559,14 +866,21 @@ private fun TransitStopCandidate.searchResultSecondaryText(): String {
 @Composable
 private fun RouteStopPickerSheet(
     state: RouteStopPickerState,
+    savedPairs: List<SavedTransitRouteStopPair>,
     onDismiss: () -> Unit,
     onStopSelected: (TransitStopCandidate) -> Unit,
+    onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        modifier = Modifier.navigationBarsPadding(),
+        onDismissRequest = onDismiss,
+    ) {
         RouteStopPickerContent(
             state = state,
+            savedPairs = savedPairs,
             onBack = onDismiss,
             onStopSelected = onStopSelected,
+            onSavedPairRemove = onSavedPairRemove,
         )
     }
 }
@@ -574,40 +888,67 @@ private fun RouteStopPickerSheet(
 @Composable
 private fun RouteStopPickerContent(
     state: RouteStopPickerState,
+    savedPairs: List<SavedTransitRouteStopPair>,
     onBack: () -> Unit,
     onStopSelected: (TransitStopCandidate) -> Unit,
+    onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "선택한 노선", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = state.route.displayName,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(text = state.route.city.displayName)
-                Button(onClick = onBack) {
-                    Text(text = "닫기")
-                }
-                Text(text = "정류장 선택", style = MaterialTheme.typography.titleMedium)
-            }
+            SheetPickerHeader(
+                title = "선택한 노선",
+                primary = state.route.displayName,
+                secondary = state.route.city.displayName,
+                onBack = onBack,
+            )
+        }
+        item {
+            SearchResultSectionHeader(
+                title = "정류장 선택",
+                count = state.stops.size,
+            )
         }
         if (state.stops.isEmpty()) {
             item {
-                Text(text = "이 노선의 정류장 결과가 없습니다.")
+                SearchStateMessage(
+                    icon = Icons.Filled.Place,
+                    title = "정류장 결과 없음",
+                    body = "다른 노선으로 다시 검색해 보세요.",
+                )
             }
         } else {
             items(state.stops) { stop ->
+                val candidatePair = TransitRouteStopPair(
+                    stopCity = stop.city,
+                    stop = stop.stop,
+                    routeCity = state.route.city,
+                    route = state.route.route,
+                )
+                val savedPair = findSavedTransitPair(
+                    savedPairs = savedPairs,
+                    candidate = candidatePair,
+                )
+                val isSaved = savedPair != null
                 CandidateListItem(
                     label = "${stop.displayName} (${stop.stop.displayId})",
-                    secondary = "이 노선에 이 정류장 추가",
-                    action = "추가",
-                    onClick = { onStopSelected(stop) },
+                    secondary = null,
+                    action = if (isSaved) "제거" else "추가",
+                    actionIcon = if (isSaved) Icons.Filled.Delete else Icons.Filled.Add,
+                    isRemoveAction = isSaved,
+                    visual = CandidateVisual.Stop,
+                    onClick = {
+                        if (savedPair == null) {
+                            onStopSelected(stop)
+                        } else {
+                            onSavedPairRemove(savedPair)
+                        }
+                    },
                 )
             }
         }
@@ -621,14 +962,21 @@ private fun RouteStopPickerContent(
 @Composable
 private fun StopRoutePickerSheet(
     state: StopRoutePickerState,
+    savedPairs: List<SavedTransitRouteStopPair>,
     onDismiss: () -> Unit,
     onRouteSelected: (TransitRouteCandidate) -> Unit,
+    onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        modifier = Modifier.navigationBarsPadding(),
+        onDismissRequest = onDismiss,
+    ) {
         StopRoutePickerContent(
             state = state,
+            savedPairs = savedPairs,
             onBack = onDismiss,
             onRouteSelected = onRouteSelected,
+            onSavedPairRemove = onSavedPairRemove,
         )
     }
 }
@@ -636,46 +984,124 @@ private fun StopRoutePickerSheet(
 @Composable
 private fun StopRoutePickerContent(
     state: StopRoutePickerState,
+    savedPairs: List<SavedTransitRouteStopPair>,
     onBack: () -> Unit,
     onRouteSelected: (TransitRouteCandidate) -> Unit,
+    onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "선택한 정류장", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "${state.stop.displayName} (${state.stop.stop.displayId})",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(text = state.stop.city.displayName)
-                Button(onClick = onBack) {
-                    Text(text = "닫기")
-                }
-                Text(text = "노선 선택", style = MaterialTheme.typography.titleMedium)
-            }
+            SheetPickerHeader(
+                title = "선택한 정류장",
+                primary = "${state.stop.displayName} (${state.stop.stop.displayId})",
+                secondary = state.stop.city.displayName,
+                onBack = onBack,
+            )
+        }
+        item {
+            SearchResultSectionHeader(
+                title = "노선 선택",
+                count = state.routes.size,
+            )
         }
         if (state.routes.isEmpty()) {
             item {
-                Text(text = "이 정류장의 노선 결과가 없습니다.")
+                SearchStateMessage(
+                    icon = Icons.Filled.DirectionsBus,
+                    title = "노선 결과 없음",
+                    body = "다른 정류장으로 다시 검색해 보세요.",
+                )
             }
         } else {
             val routeLabels = routeCandidateLabels(state.routes)
             itemsIndexed(state.routes) { index, route ->
+                val candidatePair = TransitRouteStopPair(
+                    stopCity = state.stop.city,
+                    stop = state.stop.stop,
+                    routeCity = route.city,
+                    route = route.route,
+                )
+                val savedPair = findSavedTransitPair(
+                    savedPairs = savedPairs,
+                    candidate = candidatePair,
+                )
+                val isSaved = savedPair != null
                 CandidateListItem(
                     label = routeLabels[index],
-                    secondary = "이 정류장에 이 노선 추가",
-                    action = "추가",
-                    onClick = { onRouteSelected(route) },
+                    secondary = null,
+                    action = if (isSaved) "제거" else "추가",
+                    actionIcon = if (isSaved) Icons.Filled.Delete else Icons.Filled.Add,
+                    isRemoveAction = isSaved,
+                    visual = CandidateVisual.Route(
+                        number = routeDisplayNumber(route.route.routeNumber.value),
+                        colors = resolveRouteBadgeColors(route.route),
+                    ),
+                    onClick = {
+                        if (savedPair == null) {
+                            onRouteSelected(route)
+                        } else {
+                            onSavedPairRemove(savedPair)
+                        }
+                    },
                 )
             }
         }
         item {
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SheetPickerHeader(
+    title: String,
+    primary: String,
+    secondary: String,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = primary,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = secondary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "닫기",
+            )
         }
     }
 }
