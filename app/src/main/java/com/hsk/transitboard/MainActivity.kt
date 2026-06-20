@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -130,7 +131,14 @@ private fun TransitBoardHome(
     var routePicker by remember { mutableStateOf<RouteStopPickerState?>(null) }
     var stopPicker by remember { mutableStateOf<StopRoutePickerState?>(null) }
     val selectedPairs by savedPairRepository.observePairs().collectAsState(initial = emptyList())
+    val selectedPairIds = remember(selectedPairs) {
+        selectedPairs.map { it.id }.toSet()
+    }
     var refreshCount by remember { mutableIntStateOf(0) }
+    var arrivalLoadCount by remember { mutableIntStateOf(0) }
+    var observedArrivalPairIds by remember {
+        mutableStateOf(emptySet<Long>())
+    }
     var arrivalState by remember { mutableStateOf<ArrivalBoardsUiState>(ArrivalBoardsUiState.Idle) }
 
     LaunchedEffect(searchText) {
@@ -161,7 +169,24 @@ private fun TransitBoardHome(
         stopPicker = null
     }
 
-    LaunchedEffect(selectedPairs, refreshCount) {
+    LaunchedEffect(selectedPairIds) {
+        val previousPairIds = observedArrivalPairIds
+        observedArrivalPairIds = selectedPairIds
+        when {
+            selectedPairIds.isEmpty() -> {
+                arrivalState = ArrivalBoardsUiState.Idle
+            }
+
+            shouldReloadArrivalsForSelectionChange(
+                previousPairIds = previousPairIds,
+                currentPairIds = selectedPairIds,
+            ) -> {
+                arrivalLoadCount += 1
+            }
+        }
+    }
+
+    LaunchedEffect(arrivalLoadCount, refreshCount) {
         if (selectedPairs.isEmpty()) {
             arrivalState = ArrivalBoardsUiState.Idle
             return@LaunchedEffect
@@ -293,13 +318,18 @@ private fun TransitBoardHome(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            PrimaryTabRow(selectedTabIndex = selectedTabIndex) {
-                TransitHomeTab.entries.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        text = { Text(text = tab.label) },
-                    )
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                PrimaryTabRow(
+                    modifier = Modifier.navigationBarsPadding(),
+                    selectedTabIndex = selectedTabIndex,
+                ) {
+                    TransitHomeTab.entries.forEachIndexed { index, tab ->
+                        Tab(
+                            selected = selectedTabIndex == index,
+                            onClick = { selectedTabIndex = index },
+                            text = { Text(text = tab.label) },
+                        )
+                    }
                 }
             }
         },
@@ -310,6 +340,13 @@ private fun TransitBoardHome(
                 pairs = selectedPairs,
                 arrivalState = arrivalState,
                 onRefresh = { refreshCount += 1 },
+                onReorderRoutes = { reorderedPairs ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            savedPairRepository.reorderPairs(reorderedPairs)
+                        }
+                    }
+                },
                 onRemove = { pair ->
                     scope.launch {
                         withContext(Dispatchers.IO) {
@@ -338,6 +375,16 @@ private fun TransitBoardHome(
         }
     }
 }
+
+internal fun shouldReloadArrivalsForSelectionChange(
+    previousPairIds: Set<Long>,
+    currentPairIds: Set<Long>,
+): Boolean =
+    currentPairIds.isNotEmpty() &&
+        (
+            previousPairIds.isEmpty() ||
+                currentPairIds.any { pairId -> pairId !in previousPairIds }
+            )
 
 @Composable
 private fun AddPairTabContent(

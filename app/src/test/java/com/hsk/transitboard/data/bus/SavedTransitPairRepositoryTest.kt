@@ -122,6 +122,99 @@ class SavedTransitPairRepositoryTest {
     }
 
     @Test
+    fun `reorders rows by assigning existing sort order slots to the new order`() = runTest {
+        var time = 1000L
+        val repository = DefaultSavedTransitPairRepository(
+            dao = FakeSavedTransitPairDao(),
+            nowMillis = { time },
+        )
+
+        repository.upsertPair(
+            TransitRouteStopPair(
+                stopCity = seoul,
+                stop = seoulStop,
+                routeCity = seoul,
+                route = route(number = "104"),
+            ),
+        )
+        repository.upsertPair(
+            TransitRouteStopPair(
+                stopCity = seoul,
+                stop = seoulStop,
+                routeCity = seoul,
+                route = route(number = "109"),
+            ),
+        )
+        repository.upsertPair(
+            TransitRouteStopPair(
+                stopCity = seoul,
+                stop = seoulStop,
+                routeCity = seoul,
+                route = route(number = "152"),
+            ),
+        )
+        val original = repository.observePairs().first()
+
+        time = 2000L
+        repository.reorderPairs(
+            listOf(
+                original[2],
+                original[0],
+                original[1],
+            ),
+        )
+
+        val saved = repository.observePairs().first()
+
+        assertEquals(listOf("152", "104", "109"), saved.map { it.route.routeNumber.value })
+        assertEquals(listOf(0, 1, 2), saved.map { it.sortOrder })
+        assertEquals(listOf(2000L, 2000L, 2000L), saved.map { it.updatedAtMillis })
+    }
+
+    @Test
+    fun `reorders using current stored sort order when given stale pairs`() = runTest {
+        var time = 1000L
+        val repository = DefaultSavedTransitPairRepository(
+            dao = FakeSavedTransitPairDao(),
+            nowMillis = { time },
+        )
+
+        repository.upsertPair(
+            TransitRouteStopPair(
+                stopCity = seoul,
+                stop = seoulStop,
+                routeCity = seoul,
+                route = route(number = "109"),
+            ),
+        )
+        repository.upsertPair(
+            TransitRouteStopPair(
+                stopCity = seoul,
+                stop = seoulStop,
+                routeCity = seoul,
+                route = route(number = "121"),
+            ),
+        )
+        val original = repository.observePairs().first()
+
+        time = 2000L
+        repository.reorderPairs(listOf(original[1], original[0]))
+        assertEquals(
+            listOf("121", "109"),
+            repository.observePairs().first().map { it.route.routeNumber.value },
+        )
+
+        time = 3000L
+        repository.reorderPairs(original)
+
+        val restored = repository.observePairs().first()
+
+        assertEquals(listOf("109", "121"), restored.map { it.route.routeNumber.value })
+        assertEquals(listOf(0, 1), restored.map { it.sortOrder })
+        assertEquals(listOf(3000L, 3000L), restored.map { it.updatedAtMillis })
+    }
+
+    @Test
     fun `uses provider route id before route city fallback key`() {
         val fallbackRoute = TransitRouteStopPair(
             stopCity = seoul,
@@ -183,6 +276,33 @@ class SavedTransitPairRepositoryTest {
 
         override suspend fun deleteById(id: Long) {
             rows.value = rows.value.filterNot { it.id == id }
+        }
+
+        override suspend fun findSortOrdersByIds(ids: List<Long>): List<SavedTransitPairSortOrderUpdate> =
+            rows.value
+                .filter { it.id in ids }
+                .map {
+                    SavedTransitPairSortOrderUpdate(
+                        id = it.id,
+                        sortOrder = it.sortOrder,
+                    )
+                }
+
+        override suspend fun updateSortOrder(
+            id: Long,
+            sortOrder: Int,
+            updatedAtMillis: Long,
+        ) {
+            rows.value = rows.value.map { row ->
+                if (row.id == id) {
+                    row.copy(
+                        sortOrder = sortOrder,
+                        updatedAtMillis = updatedAtMillis,
+                    )
+                } else {
+                    row
+                }
+            }.sortedWith(compareBy<SavedTransitPairEntity> { it.sortOrder }.thenBy { it.id })
         }
     }
 

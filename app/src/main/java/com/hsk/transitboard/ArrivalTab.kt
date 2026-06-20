@@ -1,12 +1,13 @@
 package com.hsk.transitboard
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -23,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -36,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,11 +47,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.hsk.transitboard.data.bus.ApproachingBus
 import com.hsk.transitboard.data.bus.BusArrivalBoard
 import com.hsk.transitboard.data.bus.BusArrivalRepositoryException
@@ -65,12 +75,14 @@ import com.hsk.transitboard.data.bus.TransitRouteRef
 import com.hsk.transitboard.data.bus.TransitRouteStopPair
 import com.hsk.transitboard.data.bus.TransitRouteType
 import com.hsk.transitboard.data.bus.TransitStopRef
+import kotlin.math.roundToInt
 
 @Composable
 fun ArrivalTabContent(
     pairs: List<SavedTransitRouteStopPair>,
     arrivalState: ArrivalBoardsUiState,
     onRefresh: () -> Unit,
+    onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -96,11 +108,12 @@ fun ArrivalTabContent(
             ArrivalEmptyState()
         } else {
             StopArrivalCardsContent(
-                stopGroups = stopGroups,
-                arrivalState = arrivalState,
-                onRemove = onRemove,
-            )
-        }
+            stopGroups = stopGroups,
+            arrivalState = arrivalState,
+            onReorderRoutes = onReorderRoutes,
+            onRemove = onRemove,
+        )
+    }
     }
 }
 
@@ -206,6 +219,7 @@ private fun ArrivalEmptyState() {
 private fun StopArrivalCardsContent(
     stopGroups: List<SavedStopGroup>,
     arrivalState: ArrivalBoardsUiState,
+    onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     val boardsByStop = when (arrivalState) {
@@ -236,6 +250,7 @@ private fun StopArrivalCardsContent(
                         (collapsedStopKeys + expansionKey).distinct()
                     }
                 },
+                onReorderRoutes = onReorderRoutes,
                 onRemove = onRemove,
             )
         }
@@ -249,6 +264,7 @@ private fun StopArrivalCard(
     expanded: Boolean,
     showMissingArrivals: Boolean,
     onExpandedChange: (Boolean) -> Unit,
+    onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     ElevatedCard(
@@ -279,22 +295,13 @@ private fun StopArrivalCard(
                     animationSpec = tween(durationMillis = 100),
                 ),
             ) {
-                Column(
-                    modifier = Modifier.padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    group.pairs.forEachIndexed { index, pair ->
-                        if (index > 0) {
-                            HorizontalDivider()
-                        }
-                        RouteArrivalRow(
-                            pair = pair,
-                            arrival = board?.arrivals?.firstOrNull { it.route == pair.route },
-                            showMissingArrival = showMissingArrivals,
-                            onRemove = { onRemove(pair) },
-                        )
-                    }
-                }
+                ReorderableRouteArrivalRows(
+                    group = group,
+                    board = board,
+                    showMissingArrivals = showMissingArrivals,
+                    onReorderRoutes = onReorderRoutes,
+                    onRemove = onRemove,
+                )
             }
         }
     }
@@ -349,10 +356,182 @@ private fun StopArrivalCardHeader(
 }
 
 @Composable
+private fun ReorderableRouteArrivalRows(
+    group: SavedStopGroup,
+    board: BusArrivalBoard?,
+    showMissingArrivals: Boolean,
+    onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
+    onRemove: (SavedTransitRouteStopPair) -> Unit,
+) {
+    var orderedPairs by remember(group.pairs) {
+        mutableStateOf(group.pairs)
+    }
+    var draggingPairId by remember {
+        mutableStateOf<Long?>(null)
+    }
+    var draggedOffsetY by remember {
+        mutableStateOf(0f)
+    }
+    var itemHeights by remember {
+        mutableStateOf(emptyMap<Long, Int>())
+    }
+    var itemTopOffsets by remember {
+        mutableStateOf(emptyMap<Long, Float>())
+    }
+    val density = LocalDensity.current
+    val fallbackItemHeightPx = with(density) { 72.dp.toPx() }
+
+    fun currentDragTargetIndex(pairId: Long): Int =
+        calculateRouteDragTargetIndex(
+            orderedIds = orderedPairs.map { it.id },
+            draggedId = pairId,
+            dragOffsetY = draggedOffsetY,
+            itemTopOffsets = itemTopOffsets,
+            itemHeights = itemHeights,
+            fallbackItemHeightPx = fallbackItemHeightPx,
+        )
+
+    fun finishDrag(saveOrder: Boolean) {
+        val pairId = draggingPairId
+        val fromIndex = orderedPairs.indexOfFirst { it.id == pairId }
+        val toIndex = pairId
+            ?.let(::currentDragTargetIndex)
+            ?.coerceIn(orderedPairs.indices)
+        if (saveOrder && fromIndex != -1 && toIndex != null && fromIndex != toIndex) {
+            val reorderedPairs = orderedPairs.moveItem(fromIndex, toIndex)
+            orderedPairs = reorderedPairs
+            onReorderRoutes(reorderedPairs)
+        }
+        draggingPairId = null
+        draggedOffsetY = 0f
+    }
+
+    fun itemHeight(pairId: Long): Float =
+        itemHeights[pairId]?.toFloat() ?: fallbackItemHeightPx
+
+    fun normalizedItemTopOffsets(): Map<Long, Float> =
+        normalizeRouteDragTopOffsets(
+            orderedIds = orderedPairs.map { it.id },
+            itemTopOffsets = itemTopOffsets,
+        )
+
+    fun clampDragOffset(
+        pairId: Long,
+        offsetY: Float,
+    ): Float {
+        val topOffsets = normalizedItemTopOffsets()
+        val currentTop = topOffsets[pairId] ?: return offsetY
+        val firstTop = topOffsets.values.minOrNull() ?: return offsetY
+        val lastBottom = orderedPairs.maxOfOrNull { pair ->
+            (topOffsets[pair.id] ?: return@maxOfOrNull Float.MIN_VALUE) + itemHeight(pair.id)
+        } ?: return offsetY
+        if (lastBottom == Float.MIN_VALUE) {
+            return offsetY
+        }
+
+        val minOffset = firstTop - currentTop
+        val maxOffset = lastBottom - currentTop - itemHeight(pairId)
+        return offsetY.coerceIn(
+            minimumValue = minOffset,
+            maximumValue = maxOffset,
+        )
+    }
+
+    fun previewOffsetY(
+        index: Int,
+        pair: SavedTransitRouteStopPair,
+    ): Int {
+        val activePairId = draggingPairId ?: return 0
+        if (pair.id == activePairId) {
+            return draggedOffsetY.roundToInt()
+        }
+
+        val fromIndex = orderedPairs.indexOfFirst { it.id == activePairId }
+        val toIndex = currentDragTargetIndex(activePairId)
+        if (fromIndex == -1 || fromIndex == toIndex) {
+            return 0
+        }
+
+        val destinationIndex = when {
+            fromIndex < toIndex && index in (fromIndex + 1)..toIndex -> index - 1
+            fromIndex > toIndex && index in toIndex until fromIndex -> index + 1
+            else -> index
+        }
+        if (destinationIndex == index || destinationIndex !in orderedPairs.indices) {
+            return 0
+        }
+
+        val topOffsets = normalizedItemTopOffsets()
+        val currentTop = topOffsets[pair.id] ?: return 0
+        val destinationTop = topOffsets[orderedPairs[destinationIndex].id] ?: return 0
+        return (destinationTop - currentTop).roundToInt()
+    }
+
+    Column(
+        modifier = Modifier.padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        orderedPairs.forEachIndexed { index, pair ->
+            if (index > 0) {
+                HorizontalDivider()
+            }
+
+            key(pair.id) {
+                val isDragging = draggingPairId == pair.id
+                RouteArrivalRow(
+                    modifier = Modifier
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .onGloballyPositioned { coordinates ->
+                            if (draggingPairId == null) {
+                                itemHeights = itemHeights + (pair.id to coordinates.size.height)
+                                itemTopOffsets = itemTopOffsets + (pair.id to coordinates.positionInParent().y)
+                            }
+                        }
+                        .offset {
+                            IntOffset(
+                                x = 0,
+                                y = previewOffsetY(index = index, pair = pair),
+                            )
+                        }
+                        .pointerInput(pair.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    val topOffsets = normalizedItemTopOffsets()
+                                    itemTopOffsets = topOffsets
+                                    draggingPairId = pair.id
+                                    draggedOffsetY = 0f
+                                },
+                                onDragEnd = { finishDrag(saveOrder = true) },
+                                onDragCancel = { finishDrag(saveOrder = false) },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    if (draggingPairId == pair.id) {
+                                        draggedOffsetY = clampDragOffset(
+                                            pairId = pair.id,
+                                            offsetY = draggedOffsetY + dragAmount.y,
+                                        )
+                                    }
+                                },
+                            )
+                        },
+                    pair = pair,
+                    arrival = board?.arrivals?.firstOrNull { it.route == pair.route },
+                    showMissingArrival = showMissingArrivals,
+                    isDragging = isDragging,
+                    onRemove = { onRemove(pair) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RouteArrivalRow(
+    modifier: Modifier = Modifier,
     pair: SavedTransitRouteStopPair,
     arrival: BusRouteArrival?,
     showMissingArrival: Boolean,
+    isDragging: Boolean = false,
     onRemove: () -> Unit,
 ) {
     val loadedArrival = arrival as? BusRouteArrival.Loaded
@@ -366,8 +545,16 @@ private fun RouteArrivalRow(
     )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .background(
+                color = if (isDragging) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    Color.Transparent
+                },
+                shape = RoundedCornerShape(8.dp),
+            )
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -432,6 +619,17 @@ private fun RouteArrivalRow(
                 )
             }
         }
+
+        Icon(
+            modifier = Modifier.size(20.dp),
+            imageVector = Icons.Filled.DragIndicator,
+            contentDescription = null,
+            tint = if (isDragging) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
 
         IconButton(onClick = onRemove) {
             Icon(
@@ -747,6 +945,97 @@ private fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStopG
                 .thenBy { it.stop.displayId },
         )
 
+private fun List<SavedTransitRouteStopPair>.moveItem(
+    fromIndex: Int,
+    toIndex: Int,
+): List<SavedTransitRouteStopPair> {
+    if (fromIndex == toIndex || fromIndex !in indices || toIndex !in indices) {
+        return this
+    }
+
+    return toMutableList().apply {
+        add(toIndex, removeAt(fromIndex))
+    }
+}
+
+internal fun calculateRouteDragTargetIndex(
+    orderedIds: List<Long>,
+    draggedId: Long,
+    dragOffsetY: Float,
+    itemTopOffsets: Map<Long, Float>,
+    itemHeights: Map<Long, Int>,
+    fallbackItemHeightPx: Float,
+): Int {
+    if (orderedIds.isEmpty()) {
+        return 0
+    }
+    val fromIndex = orderedIds.indexOf(draggedId)
+    if (fromIndex == -1) {
+        return 0
+    }
+    if (dragOffsetY == 0f) {
+        return fromIndex
+    }
+
+    val normalizedTopOffsets = normalizeRouteDragTopOffsets(
+        orderedIds = orderedIds,
+        itemTopOffsets = itemTopOffsets,
+    )
+    val draggedTop = normalizedTopOffsets[draggedId] ?: return fromIndex
+    val draggedHeight = itemHeights[draggedId]?.toFloat() ?: fallbackItemHeightPx
+
+    return if (dragOffsetY > 0f) {
+        val draggedBottom = draggedTop + dragOffsetY + draggedHeight
+        var targetIndex = fromIndex
+        for (index in (fromIndex + 1)..orderedIds.lastIndex) {
+            val itemId = orderedIds[index]
+            val itemTop = normalizedTopOffsets[itemId] ?: break
+            val itemHeight = itemHeights[itemId]?.toFloat() ?: fallbackItemHeightPx
+            val itemHalfY = itemTop + itemHeight / 2f
+            if (draggedBottom >= itemHalfY) {
+                targetIndex = index
+            } else {
+                break
+            }
+        }
+        targetIndex
+    } else {
+        val draggedTopAfterOffset = draggedTop + dragOffsetY
+        var targetIndex = fromIndex
+        for (index in (fromIndex - 1) downTo 0) {
+            val itemId = orderedIds[index]
+            val itemTop = normalizedTopOffsets[itemId] ?: break
+            val itemHeight = itemHeights[itemId]?.toFloat() ?: fallbackItemHeightPx
+            val itemHalfY = itemTop + itemHeight / 2f
+            if (draggedTopAfterOffset <= itemHalfY) {
+                targetIndex = index
+            } else {
+                break
+            }
+        }
+        targetIndex
+    }
+}
+
+internal fun normalizeRouteDragTopOffsets(
+    orderedIds: List<Long>,
+    itemTopOffsets: Map<Long, Float>,
+): Map<Long, Float> {
+    if (orderedIds.isEmpty()) {
+        return emptyMap()
+    }
+
+    val measuredTopOffsets = orderedIds.mapNotNull { itemTopOffsets[it] }
+    if (measuredTopOffsets.size != orderedIds.size) {
+        return itemTopOffsets
+    }
+
+    val sortedTopOffsets = measuredTopOffsets.sorted()
+    return orderedIds
+        .mapIndexed { index, id -> id to sortedTopOffsets[index] }
+        .toMap()
+}
+
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
 
 @Preview(showBackground = true)
@@ -757,6 +1046,7 @@ private fun ArrivalTabContentPreview() {
             pairs = PreviewSavedPairs,
             arrivalState = ArrivalBoardsUiState.Loaded(PreviewArrivalBoards),
             onRefresh = {},
+            onReorderRoutes = {},
             onRemove = {},
         )
     }
@@ -770,6 +1060,7 @@ private fun ArrivalTabEmptyPreview() {
             pairs = emptyList(),
             arrivalState = ArrivalBoardsUiState.Idle,
             onRefresh = {},
+            onReorderRoutes = {},
             onRemove = {},
         )
     }

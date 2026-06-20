@@ -7,12 +7,16 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 interface SavedTransitPairRepository {
     fun observePairs(): Flow<List<SavedTransitRouteStopPair>>
     suspend fun upsertPair(pair: TransitRouteStopPair): Long
+    suspend fun reorderPairs(pairs: List<SavedTransitRouteStopPair>)
     suspend fun deletePair(id: Long)
 }
 
@@ -39,6 +43,8 @@ class DefaultSavedTransitPairRepository(
     private val dao: SavedTransitPairDao,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : SavedTransitPairRepository {
+    private val reorderMutex = Mutex()
+
     override fun observePairs(): Flow<List<SavedTransitRouteStopPair>> =
         dao.observePairs().map { entities ->
             entities.map { it.toDomain() }
@@ -74,6 +80,38 @@ class DefaultSavedTransitPairRepository(
 
     override suspend fun deletePair(id: Long) {
         dao.deleteById(id)
+    }
+
+    override suspend fun reorderPairs(pairs: List<SavedTransitRouteStopPair>) {
+        if (pairs.isEmpty()) {
+            return
+        }
+
+        reorderMutex.withLock {
+            val currentSortOrders = dao.findSortOrdersByIds(pairs.map { it.id })
+                .associate { it.id to it.sortOrder }
+            val existingPairs = pairs.filter { it.id in currentSortOrders }
+            val sortOrderSlots = existingPairs
+                .map { currentSortOrders.getValue(it.id) }
+                .sorted()
+            val updates = existingPairs.zip(sortOrderSlots)
+                .filter { (pair, sortOrder) -> currentSortOrders[pair.id] != sortOrder }
+                .map { (pair, sortOrder) ->
+                    SavedTransitPairSortOrderUpdate(
+                        id = pair.id,
+                        sortOrder = sortOrder,
+                    )
+                }
+
+            if (updates.isEmpty()) {
+                return@withLock
+            }
+
+            dao.updateSortOrders(
+                updates = updates,
+                updatedAtMillis = nowMillis(),
+            )
+        }
     }
 
     private companion object {
@@ -120,7 +158,43 @@ interface SavedTransitPairDao {
 
     @Query("DELETE FROM saved_transit_pairs WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("SELECT id, sortOrder FROM saved_transit_pairs WHERE id IN (:ids)")
+    suspend fun findSortOrdersByIds(ids: List<Long>): List<SavedTransitPairSortOrderUpdate>
+
+    @Transaction
+    suspend fun updateSortOrders(
+        updates: List<SavedTransitPairSortOrderUpdate>,
+        updatedAtMillis: Long,
+    ) {
+        updates.forEach { update ->
+            updateSortOrder(
+                id = update.id,
+                sortOrder = update.sortOrder,
+                updatedAtMillis = updatedAtMillis,
+            )
+        }
+    }
+
+    @Query(
+        """
+        UPDATE saved_transit_pairs
+        SET sortOrder = :sortOrder,
+            updatedAtMillis = :updatedAtMillis
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateSortOrder(
+        id: Long,
+        sortOrder: Int,
+        updatedAtMillis: Long,
+    )
 }
+
+data class SavedTransitPairSortOrderUpdate(
+    val id: Long,
+    val sortOrder: Int,
+)
 
 @Entity(
     tableName = "saved_transit_pairs",
