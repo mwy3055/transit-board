@@ -31,12 +31,14 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -77,6 +79,7 @@ import com.hsk.transitboard.data.bus.TransitRouteType
 import com.hsk.transitboard.data.bus.TransitStopRef
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArrivalTabContent(
     pairs: List<SavedTransitRouteStopPair>,
@@ -87,33 +90,45 @@ fun ArrivalTabContent(
     modifier: Modifier = Modifier,
 ) {
     val stopGroups = remember(pairs) { pairs.toSavedStopGroups() }
+    val canRefresh = pairs.isNotEmpty()
 
-    Column(
+    PullToRefreshBox(
+        isRefreshing = arrivalState == ArrivalBoardsUiState.Loading,
+        onRefresh = {
+            if (canRefresh) {
+                onRefresh()
+            }
+        },
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .background(MaterialTheme.colorScheme.surface),
     ) {
-        ArrivalHeader(
-            stopCount = stopGroups.size,
-            routeCount = pairs.size,
-            arrivalState = arrivalState,
-            canRefresh = pairs.isNotEmpty(),
-            onRefresh = onRefresh,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            ArrivalHeader(
+                stopCount = stopGroups.size,
+                routeCount = pairs.size,
+                arrivalState = arrivalState,
+                canRefresh = canRefresh,
+                onRefresh = onRefresh,
+            )
 
-        if (stopGroups.isEmpty()) {
-            ArrivalEmptyState()
-        } else {
-            StopArrivalCardsContent(
-            stopGroups = stopGroups,
-            arrivalState = arrivalState,
-            onReorderRoutes = onReorderRoutes,
-            onRemove = onRemove,
-        )
-    }
+            if (stopGroups.isEmpty()) {
+                ArrivalEmptyState()
+            } else {
+                StopArrivalCardsContent(
+                    stopGroups = stopGroups,
+                    arrivalState = arrivalState,
+                    onReorderRoutes = onReorderRoutes,
+                    onRemove = onRemove,
+                )
+            }
+        }
     }
 }
 
