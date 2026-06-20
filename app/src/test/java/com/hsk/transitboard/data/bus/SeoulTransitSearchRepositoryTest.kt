@@ -48,6 +48,34 @@ class SeoulTransitSearchRepositoryTest {
     }
 
     @Test
+    fun `infers airport route type from Seoul route search display name`() = runTest {
+        val incheonAirport = "\uC778\uCC9C\uACF5\uD56D"
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <busRouteId>1001006104</busRouteId>
+                        <busRouteNm>6104</busRouteNm>
+                        <busRouteAbrv>6104</busRouteAbrv>
+                        <stStationNm>City Airport</stStationNm>
+                        <edStationNm>$incheonAirport</edStationNm>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val result = repository.search("6104")
+
+        assertEquals(listOf("6104"), result.routes.map { it.route.routeNumber.value })
+        assertEquals(
+            TransitRouteType(provider = BusDataProvider.SEOUL, code = "1"),
+            result.routes.single().route.routeType,
+        )
+    }
+
+    @Test
     fun `searches stops by Seoul ars id`() = runTest {
         val requests = mutableListOf<HttpRequestData>()
         val repository = createRepository(
@@ -178,6 +206,41 @@ class SeoulTransitSearchRepositoryTest {
         assertEquals("104 (서울역버스환승센터)", routes.first().displayName)
         assertEquals("/api/rest/stationinfo/getStationByUid", requests.single().url.encodedPath)
         assertEquals("09168", requests.single().url.parameters["arsId"])
+    }
+
+    @Test
+    fun `infers airport route type from Seoul stop route direction`() = runTest {
+        val incheonAirport = "\uC778\uCC9C\uACF5\uD56D"
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <busRouteId>1001006104</busRouteId>
+                        <rtNm>6104</rtNm>
+                        <adirection>$incheonAirport</adirection>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val routes = repository.getRoutesForStop(
+            TransitStopCandidate(
+                city = seoul,
+                stop = TransitStopRef(
+                    displayId = "09168",
+                    providerIds = ProviderStopIds(seoulArsId = "09168"),
+                ),
+            ),
+        )
+
+        assertEquals(listOf("6104"), routes.map { it.route.routeNumber.value })
+        assertEquals(
+            TransitRouteType(provider = BusDataProvider.SEOUL, code = "1"),
+            routes.single().route.routeType,
+        )
     }
 
     @Test

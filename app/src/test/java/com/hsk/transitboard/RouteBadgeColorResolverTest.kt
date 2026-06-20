@@ -46,6 +46,22 @@ class RouteBadgeColorResolverTest {
     }
 
     @Test
+    fun `infers Seoul airport route color when route type is missing`() {
+        assertEquals(
+            RouteBadgeColors(container = Color(0xFF00838F), content = Color.White),
+            resolveRouteBadgeColors(seoulRoute(number = "6104", routeTypeCode = null)),
+        )
+    }
+
+    @Test
+    fun `infers ordinary four digit Seoul routes as branch when route type is missing`() {
+        assertEquals(
+            RouteBadgeColors(container = Color(0xFF2E7D32), content = Color.White),
+            resolveRouteBadgeColors(seoulRoute(number = "7016", routeTypeCode = null)),
+        )
+    }
+
+    @Test
     fun `falls back to arrival vehicle route type`() {
         val route = seoulRoute(number = "104", routeTypeCode = null)
         val arrival = BusRouteArrival.Loaded(

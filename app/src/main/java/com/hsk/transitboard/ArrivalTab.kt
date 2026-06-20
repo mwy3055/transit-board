@@ -828,12 +828,18 @@ private fun inferSeoulRouteTypeCode(routeNumber: String): String? {
     }
 
     return when {
+        isLikelySeoulAirportRouteNumber(normalized) -> SEOUL_AIRPORT_ROUTE_TYPE
         normalized.length == 4 && normalized.startsWith("9") -> SEOUL_METRO_ROUTE_TYPE
         normalized.length == 4 -> SEOUL_BRANCH_ROUTE_TYPE
         normalized.length in 1..3 -> SEOUL_TRUNK_ROUTE_TYPE
         else -> null
     }
 }
+
+private fun isLikelySeoulAirportRouteNumber(normalizedRouteNumber: String): Boolean =
+    normalizedRouteNumber.length == 4 &&
+        normalizedRouteNumber.all(Char::isDigit) &&
+        normalizedRouteNumber.startsWith("610")
 
 private fun genericRouteBadgeColors(routeType: TransitRouteType?): RouteBadgeColors {
     val text = listOfNotNull(routeType?.code, routeType?.name)
@@ -862,6 +868,7 @@ private object RouteBadgePalette {
 }
 
 private const val SEOUL_NIGHT_ROUTE_TYPE = "N"
+private const val SEOUL_AIRPORT_ROUTE_TYPE = "1"
 private const val SEOUL_TRUNK_ROUTE_TYPE = "3"
 private const val SEOUL_BRANCH_ROUTE_TYPE = "4"
 private const val SEOUL_METRO_ROUTE_TYPE = "6"

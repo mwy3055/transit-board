@@ -288,7 +288,7 @@ class SeoulTransitSearchRepository(
             route = TransitRouteRef(
                 routeNumber = RouteNumber(routeNumber),
                 providerIds = ProviderRouteIds(seoulBusRouteId = busRouteId),
-                routeType = routeType?.let { code ->
+                routeType = resolveRouteTypeCode(routeType, displayName)?.let { code ->
                     TransitRouteType(
                         provider = PROVIDER,
                         code = code,
@@ -387,6 +387,13 @@ class SeoulTransitSearchRepository(
     private fun String?.hasText(): Boolean =
         !isNullOrBlank()
 
+    private fun resolveRouteTypeCode(
+        routeType: String?,
+        displayName: String,
+    ): String? =
+        routeType?.takeIf(String::isNotBlank)
+            ?: SEOUL_AIRPORT_ROUTE_TYPE.takeIf { displayName.contains(SEOUL_AIRPORT_KEYWORD) }
+
     companion object {
         private val PROVIDER = BusDataProvider.SEOUL
         private const val SUCCESS_CODE = "0"
@@ -394,6 +401,8 @@ class SeoulTransitSearchRepository(
         private const val SEOUL_ARS_ID_LENGTH = 5
         private const val MAX_DIRECTION_HINTS = 2
         private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
+        private const val SEOUL_AIRPORT_ROUTE_TYPE = "1"
+        private const val SEOUL_AIRPORT_KEYWORD = "\uacf5\ud56d"
 
         val SEOUL_CITY = TransitCity(
             displayName = "서울특별시",
