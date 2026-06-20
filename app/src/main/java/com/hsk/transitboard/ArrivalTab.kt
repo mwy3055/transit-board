@@ -523,7 +523,7 @@ private fun routePrimaryText(
 
 private fun ApproachingBus.primaryMessage(): String =
     if (viaTurnaround) {
-        "${stopsAway}정류장 후 도착(회차 전)"
+        "${stopsAway}정류장 후 도착"
     } else {
         arrivalMessage ?: "도착 메시지 없음"
     }
