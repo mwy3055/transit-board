@@ -538,7 +538,7 @@ private fun RouteArrivalRow(
     val failedArrival = arrival as? BusRouteArrival.Failed
     val firstBus = loadedArrival?.positions?.vehicles?.firstOrNull()
     val secondBus = loadedArrival?.positions?.vehicles?.drop(1)?.firstOrNull()
-    val routeNumber = pair.route.routeNumber.value
+    val routeNumber = routeDisplayNumber(pair.route.routeNumber.value)
     val routeBadgeColors = resolveRouteBadgeColors(
         route = pair.route,
         arrival = arrival,

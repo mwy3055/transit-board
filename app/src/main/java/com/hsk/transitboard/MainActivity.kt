@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -494,10 +495,11 @@ private fun SearchResultsContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (results.routes.isNotEmpty()) {
+            val routeLabels = routeCandidateLabels(results.routes)
             Text(text = "노선 후보", style = MaterialTheme.typography.titleMedium)
-            results.routes.forEach { route ->
+            results.routes.forEachIndexed { index, route ->
                 CandidateListItem(
-                    label = route.displayName,
+                    label = routeLabels[index],
                     secondary = route.city.displayName,
                     action = "정류장 선택",
                     onClick = { onRouteSelected(route) },
@@ -662,9 +664,10 @@ private fun StopRoutePickerContent(
                 Text(text = "이 정류장의 노선 결과가 없습니다.")
             }
         } else {
-            items(state.routes) { route ->
+            val routeLabels = routeCandidateLabels(state.routes)
+            itemsIndexed(state.routes) { index, route ->
                 CandidateListItem(
-                    label = route.displayName,
+                    label = routeLabels[index],
                     secondary = "이 정류장에 이 노선 추가",
                     action = "추가",
                     onClick = { onRouteSelected(route) },
