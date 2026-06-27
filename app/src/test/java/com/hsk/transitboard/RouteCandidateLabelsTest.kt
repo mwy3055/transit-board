@@ -96,6 +96,98 @@ class RouteCandidateLabelsTest {
         assertEquals("5005(거점)", routeDisplayNumber("5005(거점)용인"))
     }
 
+    @Test
+    fun `route display text shows only destination from route section`() {
+        assertEquals(
+            listOf(RouteCandidateDisplayText(label = "End", secondary = seoul.displayName)),
+            routeCandidateDisplayTexts(
+                listOf(
+                    route(number = "104", city = seoul, displayName = "104 (Start -> End)"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `route search result text shows full route section`() {
+        assertEquals(
+            listOf(RouteCandidateDisplayText(label = "Start ↔ End", secondary = seoul.displayName)),
+            routeSearchResultDisplayTexts(
+                listOf(
+                    route(number = "104", city = seoul, displayName = "104 (Start -> End)"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `route search result text falls back to city when section is missing`() {
+        assertEquals(
+            listOf(RouteCandidateDisplayText(label = seoul.displayName, secondary = null)),
+            routeSearchResultDisplayTexts(
+                listOf(
+                    route(number = "104", city = seoul, displayName = "104\uBC88"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `route display text shows single destination without direction suffix`() {
+        assertEquals(
+            listOf(RouteCandidateDisplayText(label = "Terminal", secondary = seoul.displayName)),
+            routeCandidateDisplayTexts(
+                listOf(
+                    route(number = "104", city = seoul, displayName = "104 (Terminal)"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `route display text falls back to city when destination is missing`() {
+        assertEquals(
+            listOf(RouteCandidateDisplayText(label = seoul.displayName, secondary = null)),
+            routeCandidateDisplayTexts(
+                listOf(
+                    route(number = "104", city = seoul, displayName = "104번"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `route picker header uses parsed route number registration region and full section`() {
+        assertEquals(
+            RoutePickerHeaderText(
+                routeNumber = "4104",
+                region = "\uC6A9\uC778",
+                routeSummary = "Start ↔ End",
+            ),
+            routePickerHeaderText(
+                route(
+                    number = "4104\uC6A9\uC778",
+                    city = gyeonggi,
+                    displayName = "4104\uC6A9\uC778 (Start -> End)",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `route picker header falls back to city and keeps single destination`() {
+        assertEquals(
+            RoutePickerHeaderText(
+                routeNumber = "104",
+                region = seoul.displayName,
+                routeSummary = "Terminal",
+            ),
+            routePickerHeaderText(
+                route(number = "104", city = seoul, displayName = "104 (Terminal)"),
+            ),
+        )
+    }
+
     private fun route(
         number: String,
         city: TransitCity,

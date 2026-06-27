@@ -84,6 +84,22 @@ class DefaultBusArrivalRepositoryTest {
     }
 
     @Test
+    fun `uses GBIS store when the stop has a GBIS id`() = runTest {
+        val gbisStore = FakeBusStopDataStore { query ->
+            positionsFor(query, provider = BusDataProvider.GBIS)
+        }
+        val repository = DefaultBusArrivalRepository(gbisDataStore = gbisStore)
+
+        val board = repository.getArrivals(gbisArrivalQuery())
+
+        assertEquals(1, gbisStore.queries.size)
+        assertEquals("88", gbisStore.queries.single().routeNumber.value)
+        assertEquals("ROUTE-88", gbisStore.queries.single().providerRouteIds.gbisRouteId)
+        val loaded = assertInstanceOf(BusRouteArrival.Loaded::class.java, board.arrivals.single())
+        assertEquals(BusDataProvider.GBIS, loaded.positions.provider)
+    }
+
+    @Test
     fun `returns a route failure when the selected provider store is not configured`() = runTest {
         val repository = DefaultBusArrivalRepository()
 
@@ -138,6 +154,24 @@ class DefaultBusArrivalRepositoryTest {
                 providerIds = ProviderStopIds(tagoNodeId = "NODE-4"),
             ),
             routes = listOf(TransitRouteRef(RouteNumber("202"))),
+        )
+
+    private fun gbisArrivalQuery(): BusArrivalQuery =
+        BusArrivalQuery(
+            city = TransitCity(
+                displayName = "Bucheon",
+                providerIds = ProviderCityIds(gbisAreaId = "2"),
+            ),
+            stop = TransitStopRef(
+                displayId = "STATION-4",
+                providerIds = ProviderStopIds(gbisStationId = "STATION-4"),
+            ),
+            routes = listOf(
+                TransitRouteRef(
+                    routeNumber = RouteNumber("88"),
+                    providerIds = ProviderRouteIds(gbisRouteId = "ROUTE-88"),
+                ),
+            ),
         )
 
     private fun positionsFor(

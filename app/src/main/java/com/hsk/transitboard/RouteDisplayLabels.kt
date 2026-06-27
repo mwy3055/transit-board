@@ -28,8 +28,112 @@ internal fun routeCandidateLabels(routes: List<TransitRouteCandidate>): List<Str
     }
 }
 
+internal data class RouteCandidateDisplayText(
+    val label: String,
+    val secondary: String?,
+)
+
+internal data class RoutePickerHeaderText(
+    val routeNumber: String,
+    val region: String,
+    val routeSummary: String?,
+)
+
+internal fun routeCandidateDisplayTexts(routes: List<TransitRouteCandidate>): List<RouteCandidateDisplayText> {
+    val routeLabels = routeCandidateLabels(routes)
+    return routes.mapIndexed { index, candidate ->
+        val label = candidate.routeDestinationText() ?: candidate.city.displayName
+        val secondary = listOfNotNull(
+            routeLabelDisambiguation(routeLabels[index]),
+            candidate.city.displayName,
+        )
+            .firstOrNull { text -> text.isNotBlank() && text != label }
+
+        RouteCandidateDisplayText(
+            label = label,
+            secondary = secondary,
+        )
+    }
+}
+
+internal fun routeSearchResultDisplayTexts(routes: List<TransitRouteCandidate>): List<RouteCandidateDisplayText> {
+    val routeLabels = routeCandidateLabels(routes)
+    return routes.mapIndexed { index, candidate ->
+        val label = candidate.routeDetailText() ?: candidate.city.displayName
+        val secondary = listOfNotNull(
+            routeLabelDisambiguation(routeLabels[index]),
+            candidate.city.displayName,
+        )
+            .firstOrNull { text -> text.isNotBlank() && text != label }
+
+        RouteCandidateDisplayText(
+            label = label,
+            secondary = secondary,
+        )
+    }
+}
+
+internal fun routePickerHeaderText(route: TransitRouteCandidate): RoutePickerHeaderText {
+    val parts = routeLabelParts(route.route.routeNumber.value)
+    return RoutePickerHeaderText(
+        routeNumber = parts.routeNumber,
+        region = parts.registrationRegion ?: route.city.displayName,
+        routeSummary = route.routeDetailText(),
+    )
+}
+
 internal fun routeDisplayNumber(routeNumber: String): String =
     routeLabelParts(routeNumber).routeNumber
+
+private fun TransitRouteCandidate.routeDestinationText(): String? {
+    val detail = routeDetailText() ?: return null
+    return detail
+        .substringAfterLast(DISPLAY_ROUTE_DIRECTION_SEPARATOR)
+        .removeSuffix("방면")
+        .trim()
+        .takeIf(String::isNotBlank)
+}
+
+private fun TransitRouteCandidate.routeDetailText(): String? {
+    val displayName = displayName.trim()
+    val routeNumbers = listOf(
+        route.routeNumber.value.trim(),
+        routeDisplayNumber(route.routeNumber.value),
+    )
+        .filter(String::isNotBlank)
+        .distinct()
+        .sortedByDescending(String::length)
+
+    val displayNameWithoutRouteNumber = routeNumbers.firstNotNullOfOrNull { routeNumber ->
+        when {
+            displayName == "${routeNumber}번" -> ""
+            displayName.startsWith(routeNumber) -> displayName.removePrefix(routeNumber).trim()
+            else -> null
+        }
+    } ?: return null
+
+    return displayNameWithoutRouteNumber
+        .removeSurrounding("(", ")")
+        .trim()
+        .toDisplayRouteDirection()
+        .takeIf(String::isNotBlank)
+}
+
+private fun String.toDisplayRouteDirection(): String =
+    replace(Regex("\\s*->\\s*"), " $DISPLAY_ROUTE_DIRECTION_SEPARATOR ")
+
+private fun routeLabelDisambiguation(routeLabel: String): String? {
+    val openIndex = routeLabel.indexOf('(')
+    val closeIndex = routeLabel.lastIndexOf(')')
+    if (openIndex < 0 || closeIndex <= openIndex) {
+        return null
+    }
+
+    return routeLabel
+        .substring(openIndex + 1, closeIndex)
+        .trim()
+        .takeIf(String::isNotBlank)
+}
 
 private fun routeLabelParts(routeNumber: String): RouteLabelParts {
     val trimmedRouteNumber = routeNumber.trim()
@@ -53,6 +157,8 @@ private data class RouteLabelParts(
     val routeNumber: String,
     val registrationRegion: String?,
 )
+
+private const val DISPLAY_ROUTE_DIRECTION_SEPARATOR = "↔"
 
 private val RouteRegistrationRegions = listOf(
     "가평",

@@ -282,13 +282,14 @@ class SeoulTransitSearchRepository(
         busRouteId: String,
         routeType: String?,
         displayName: String,
-    ): TransitRouteCandidate =
-        TransitRouteCandidate(
-            city = SEOUL_CITY,
+    ): TransitRouteCandidate {
+        val routeTypeCode = resolveRouteTypeCode(routeType, displayName)
+        return TransitRouteCandidate(
+            city = resolveRouteCity(routeTypeCode),
             route = TransitRouteRef(
                 routeNumber = RouteNumber(routeNumber),
                 providerIds = ProviderRouteIds(seoulBusRouteId = busRouteId),
-                routeType = resolveRouteTypeCode(routeType, displayName)?.let { code ->
+                routeType = routeTypeCode?.let { code ->
                     TransitRouteType(
                         provider = PROVIDER,
                         code = code,
@@ -297,6 +298,7 @@ class SeoulTransitSearchRepository(
             ),
             displayName = displayName,
         )
+    }
 
     private fun stopCandidate(
         arsId: String,
@@ -394,6 +396,13 @@ class SeoulTransitSearchRepository(
         routeType?.takeIf(String::isNotBlank)
             ?: SEOUL_AIRPORT_ROUTE_TYPE.takeIf { displayName.contains(SEOUL_AIRPORT_KEYWORD) }
 
+    private fun resolveRouteCity(routeTypeCode: String?): TransitCity =
+        when (routeTypeCode?.trim()) {
+            SEOUL_INCHEON_ROUTE_TYPE -> INCHEON_CITY
+            SEOUL_GYEONGGI_ROUTE_TYPE -> GYEONGGI_CITY
+            else -> SEOUL_CITY
+        }
+
     companion object {
         private val PROVIDER = BusDataProvider.SEOUL
         private const val SUCCESS_CODE = "0"
@@ -402,12 +411,24 @@ class SeoulTransitSearchRepository(
         private const val MAX_DIRECTION_HINTS = 2
         private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
         private const val SEOUL_AIRPORT_ROUTE_TYPE = "1"
+        private const val SEOUL_INCHEON_ROUTE_TYPE = "7"
+        private const val SEOUL_GYEONGGI_ROUTE_TYPE = "8"
         private const val SEOUL_AIRPORT_KEYWORD = "\uacf5\ud56d"
 
         val SEOUL_CITY = TransitCity(
             displayName = "서울특별시",
             normalizedName = "seoul",
             providerIds = ProviderCityIds(isSeoul = true),
+        )
+
+        private val INCHEON_CITY = TransitCity(
+            displayName = "\uC778\uCC9C",
+            normalizedName = "incheon",
+        )
+
+        private val GYEONGGI_CITY = TransitCity(
+            displayName = "\uACBD\uAE30",
+            normalizedName = "gyeonggi",
         )
 
         private fun createDefaultHttpClient(): HttpClient =

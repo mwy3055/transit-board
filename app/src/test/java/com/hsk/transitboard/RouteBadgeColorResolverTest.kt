@@ -62,6 +62,44 @@ class RouteBadgeColorResolverTest {
     }
 
     @Test
+    fun `Seoul regional route hints use neutral color until enriched`() {
+        val route = seoulRoute(number = "4104", routeTypeCode = "8")
+
+        assertEquals(
+            RouteBadgeColors(container = Color(0xFF6B7280), content = Color.White),
+            resolveRouteBadgeColors(route),
+        )
+        assertEquals("\uACBD\uAE30", routeTypeDisplayLabel(route))
+    }
+
+    @Test
+    fun `uses regional provider route type colors and labels`() {
+        val localGyeonggiRoute = regionalRoute(
+            number = "88",
+            provider = BusDataProvider.GBIS,
+            routeTypeCode = "13",
+            routeTypeName = "\uC77C\uBC18\uD615\uC2DC\uB0B4\uBC84\uC2A4",
+        )
+        val expressGyeonggiRoute = regionalRoute(
+            number = "4104",
+            provider = BusDataProvider.GBIS,
+            routeTypeCode = "11",
+            routeTypeName = "\uC9C1\uD589\uC88C\uC11D\uD615\uC2DC\uB0B4\uBC84\uC2A4",
+        )
+
+        assertEquals(
+            RouteBadgeColors(container = Color(0xFF2E7D32), content = Color.White),
+            resolveRouteBadgeColors(localGyeonggiRoute),
+        )
+        assertEquals("\uC77C\uBC18", routeTypeDisplayLabel(localGyeonggiRoute))
+        assertEquals(
+            RouteBadgeColors(container = Color(0xFFC62828), content = Color.White),
+            resolveRouteBadgeColors(expressGyeonggiRoute),
+        )
+        assertEquals("\uC9C1\uD589\uC88C\uC11D", routeTypeDisplayLabel(expressGyeonggiRoute))
+    }
+
+    @Test
     fun `falls back to arrival vehicle route type`() {
         val route = seoulRoute(number = "104", routeTypeCode = null)
         val arrival = BusRouteArrival.Loaded(
@@ -117,6 +155,26 @@ class RouteBadgeColorResolverTest {
                     code = code,
                 )
             },
+        )
+
+    private fun regionalRoute(
+        number: String,
+        provider: BusDataProvider,
+        routeTypeCode: String,
+        routeTypeName: String,
+    ): TransitRouteRef =
+        TransitRouteRef(
+            routeNumber = RouteNumber(number),
+            providerIds = when (provider) {
+                BusDataProvider.GBIS -> ProviderRouteIds(gbisRouteId = "route-$number")
+                BusDataProvider.TAGO -> ProviderRouteIds(tagoRouteId = "route-$number")
+                BusDataProvider.SEOUL -> ProviderRouteIds(seoulBusRouteId = "route-$number")
+            },
+            routeType = TransitRouteType(
+                provider = provider,
+                code = routeTypeCode,
+                name = routeTypeName,
+            ),
         )
 
     private val seoul = TransitCity(

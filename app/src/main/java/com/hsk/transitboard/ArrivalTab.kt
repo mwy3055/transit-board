@@ -773,7 +773,7 @@ internal fun resolveRouteBadgeColors(
     arrival: BusRouteArrival? = null,
 ): RouteBadgeColors {
     val routeNumber = route.routeNumber.value.trim()
-    val routeType = route.routeType ?: arrival.toRouteType()
+    val routeType = route.resolvedRouteType(arrival)
     val provider = routeType?.provider ?: route.inferredProvider()
 
     return when {
@@ -783,12 +783,34 @@ internal fun resolveRouteBadgeColors(
         provider == BusDataProvider.SEOUL ->
             seoulRouteBadgeColors(routeType?.code ?: inferSeoulRouteTypeCode(routeNumber))
 
-        provider == BusDataProvider.TAGO ->
+        provider == BusDataProvider.GBIS || provider == BusDataProvider.TAGO ->
             genericRouteBadgeColors(routeType)
 
         else -> RouteBadgePalette.Unknown
     }
 }
+
+internal fun routeTypeDisplayLabel(
+    route: TransitRouteRef,
+    arrival: BusRouteArrival? = null,
+): String? {
+    val routeNumber = route.routeNumber.value.trim()
+    val routeType = route.resolvedRouteType(arrival)
+    val provider = routeType?.provider ?: route.inferredProvider()
+
+    return when {
+        provider == BusDataProvider.SEOUL ->
+            seoulRouteTypeLabel(routeType?.code ?: inferSeoulRouteTypeCode(routeNumber), routeNumber)
+
+        provider == BusDataProvider.GBIS || provider == BusDataProvider.TAGO ->
+            genericRouteTypeLabel(routeType)
+
+        else -> null
+    }
+}
+
+private fun TransitRouteRef.resolvedRouteType(arrival: BusRouteArrival?): TransitRouteType? =
+    routeType ?: arrival.toRouteType()
 
 private fun BusRouteArrival?.toRouteType(): TransitRouteType? {
     val loaded = this as? BusRouteArrival.Loaded ?: return null
@@ -817,9 +839,25 @@ private fun seoulRouteBadgeColors(routeTypeCode: String?): RouteBadgeColors =
         "4" -> RouteBadgePalette.Green
         "5" -> RouteBadgePalette.Yellow
         "6" -> RouteBadgePalette.Red
-        "7" -> RouteBadgePalette.Incheon
-        "8" -> RouteBadgePalette.Gyeonggi
+        "7", "8" -> RouteBadgePalette.Unknown
         else -> RouteBadgePalette.Unknown
+    }
+
+private fun seoulRouteTypeLabel(
+    routeTypeCode: String?,
+    routeNumber: String,
+): String? =
+    when {
+        routeNumber.startsWith("N", ignoreCase = true) -> "\uC2EC\uC57C"
+        routeTypeCode?.trim() == "1" -> "\uACF5\uD56D"
+        routeTypeCode?.trim() == "2" -> "\uB9C8\uC744"
+        routeTypeCode?.trim() == "3" -> "\uAC04\uC120"
+        routeTypeCode?.trim() == "4" -> "\uC9C0\uC120"
+        routeTypeCode?.trim() == "5" -> "\uC21C\uD658"
+        routeTypeCode?.trim() == "6" -> "\uAD11\uC5ED"
+        routeTypeCode?.trim() == "7" -> "\uC778\uCC9C"
+        routeTypeCode?.trim() == "8" -> "\uACBD\uAE30"
+        else -> null
     }
 
 private fun inferSeoulRouteTypeCode(routeNumber: String): String? {
@@ -845,19 +883,55 @@ private fun isLikelySeoulAirportRouteNumber(normalizedRouteNumber: String): Bool
         normalizedRouteNumber.all(Char::isDigit) &&
         normalizedRouteNumber.startsWith("610")
 
-private fun genericRouteBadgeColors(routeType: TransitRouteType?): RouteBadgeColors {
-    val text = listOfNotNull(routeType?.code, routeType?.name)
-        .joinToString(" ")
-    return when {
-        text.contains("순환") -> RouteBadgePalette.Yellow
-        text.contains("광역") || text.contains("급행") || text.contains("좌석") ->
+private fun genericRouteBadgeColors(routeType: TransitRouteType?): RouteBadgeColors =
+    when (genericRouteTypeLabel(routeType)) {
+        "\uACF5\uD56D" -> RouteBadgePalette.Airport
+        "\uC21C\uD658" -> RouteBadgePalette.Yellow
+        "\uAD11\uC5ED", "\uAD11\uC5ED\uAE09\uD589", "\uC9C1\uD589\uC88C\uC11D", "\uC88C\uC11D" ->
             RouteBadgePalette.Red
-        text.contains("간선") -> RouteBadgePalette.Blue
-        text.contains("지선") || text.contains("마을") || text.contains("일반") ->
-            RouteBadgePalette.Green
+        "\uAC04\uC120" -> RouteBadgePalette.Blue
+        "\uC9C0\uC120", "\uB9C8\uC744", "\uC77C\uBC18" -> RouteBadgePalette.Green
         else -> RouteBadgePalette.Unknown
     }
+
+private fun genericRouteTypeLabel(routeType: TransitRouteType?): String? {
+    val code = routeType?.code?.trim()
+    val text = listOfNotNull(routeType?.name, routeType?.code)
+        .joinToString(" ")
+
+    return when {
+        routeType?.provider == BusDataProvider.GBIS && code != null ->
+            gbisRouteTypeLabel(code) ?: routeTypeLabelFromText(text)
+        else -> routeTypeLabelFromText(text)
+    }
 }
+
+private fun gbisRouteTypeLabel(code: String): String? =
+    when (code) {
+        "11", "21" -> "\uC9C1\uD589\uC88C\uC11D"
+        "12", "22", "42", "52" -> "\uC88C\uC11D"
+        "13", "15", "23", "43", "53" -> "\uC77C\uBC18"
+        "14" -> "\uAD11\uC5ED\uAE09\uD589"
+        "16" -> "\uC21C\uD658"
+        "30" -> "\uB9C8\uC744"
+        "51" -> "\uACF5\uD56D"
+        else -> null
+    }
+
+private fun routeTypeLabelFromText(text: String): String? =
+    when {
+        text.contains("\uACF5\uD56D") -> "\uACF5\uD56D"
+        text.contains("\uAD11\uC5ED\uAE09\uD589") -> "\uAD11\uC5ED\uAE09\uD589"
+        text.contains("\uC9C1\uD589\uC88C\uC11D") -> "\uC9C1\uD589\uC88C\uC11D"
+        text.contains("\uC88C\uC11D") || text.contains("\uAE09\uD589") -> "\uC88C\uC11D"
+        text.contains("\uAD11\uC5ED") -> "\uAD11\uC5ED"
+        text.contains("\uC21C\uD658") -> "\uC21C\uD658"
+        text.contains("\uAC04\uC120") -> "\uAC04\uC120"
+        text.contains("\uC9C0\uC120") -> "\uC9C0\uC120"
+        text.contains("\uB9C8\uC744") -> "\uB9C8\uC744"
+        text.contains("\uC77C\uBC18") || text.contains("\uC2DC\uB0B4") -> "\uC77C\uBC18"
+        else -> null
+    }
 
 private object RouteBadgePalette {
     val Airport = RouteBadgeColors(container = Color(0xFF00838F), content = Color.White)

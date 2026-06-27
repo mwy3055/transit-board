@@ -48,6 +48,42 @@ class SeoulTransitSearchRepositoryTest {
     }
 
     @Test
+    fun `uses regional city labels for Seoul API regional route types`() = runTest {
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <busRouteId>2000004104</busRouteId>
+                        <busRouteNm>4104용인</busRouteNm>
+                        <busRouteAbrv>4104</busRouteAbrv>
+                        <routeType>8</routeType>
+                        <stStationNm>Yongin</stStationNm>
+                        <edStationNm>Seoul Station</edStationNm>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>3000009100</busRouteId>
+                        <busRouteNm>9100인천</busRouteNm>
+                        <busRouteAbrv>9100</busRouteAbrv>
+                        <routeType>7</routeType>
+                        <stStationNm>Incheon</stStationNm>
+                        <edStationNm>Gangnam</edStationNm>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val routes = repository.search("104").routes
+
+        assertEquals(listOf("4104용인", "9100인천"), routes.map { it.route.routeNumber.value })
+        assertEquals(listOf("\uACBD\uAE30", "\uC778\uCC9C"), routes.map { it.city.displayName })
+        assertEquals(listOf("gyeonggi", "incheon"), routes.map { it.city.normalizedName })
+        assertEquals(listOf(false, false), routes.map { it.city.providerIds.isSeoul })
+        assertEquals(listOf("8", "7"), routes.map { it.route.routeType?.code })
+    }
+
+    @Test
     fun `infers airport route type from Seoul route search display name`() = runTest {
         val incheonAirport = "\uC778\uCC9C\uACF5\uD56D"
         val repository = createRepository(
