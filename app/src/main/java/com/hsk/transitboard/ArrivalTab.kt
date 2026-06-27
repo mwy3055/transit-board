@@ -93,7 +93,7 @@ fun ArrivalTabContent(
     val canRefresh = pairs.isNotEmpty()
 
     PullToRefreshBox(
-        isRefreshing = arrivalState == ArrivalBoardsUiState.Loading,
+        isRefreshing = arrivalState is ArrivalBoardsUiState.Loading,
         onRefresh = {
             if (canRefresh) {
                 onRefresh()
@@ -238,6 +238,10 @@ private fun StopArrivalCardsContent(
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     val boardsByStop = when (arrivalState) {
+        is ArrivalBoardsUiState.Loading -> arrivalState.boards.associateBy {
+            SavedStopKey(city = it.city, stop = it.stop)
+        }
+
         is ArrivalBoardsUiState.Loaded -> arrivalState.boards.associateBy {
             SavedStopKey(city = it.city, stop = it.stop)
         }
@@ -875,7 +879,7 @@ private const val SEOUL_METRO_ROUTE_TYPE = "6"
 
 sealed interface ArrivalBoardsUiState {
     data object Idle : ArrivalBoardsUiState
-    data object Loading : ArrivalBoardsUiState
+    data class Loading(val boards: List<BusArrivalBoard> = emptyList()) : ArrivalBoardsUiState
     data class Loaded(val boards: List<BusArrivalBoard>) : ArrivalBoardsUiState
     data class Failed(val throwable: Throwable) : ArrivalBoardsUiState
 }
@@ -884,14 +888,14 @@ sealed interface ArrivalBoardsUiState {
 private fun ArrivalBoardsUiState.statusColor(): Color =
     when (this) {
         is ArrivalBoardsUiState.Failed -> MaterialTheme.colorScheme.error
-        ArrivalBoardsUiState.Loading -> MaterialTheme.colorScheme.primary
+        is ArrivalBoardsUiState.Loading -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
 private fun ArrivalBoardsUiState.statusText(): String =
     when (this) {
         ArrivalBoardsUiState.Idle -> "저장된 정류장을 추가하면 도착 정보를 볼 수 있습니다."
-        ArrivalBoardsUiState.Loading -> "불러오는 중..."
+        is ArrivalBoardsUiState.Loading -> "불러오는 중..."
         is ArrivalBoardsUiState.Failed -> "오류: ${throwable.toDisplayMessage()}"
         is ArrivalBoardsUiState.Loaded -> "방금 갱신"
     }

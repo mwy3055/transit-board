@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.BusArrivalBoard
 import com.hsk.transitboard.data.bus.BusArrivalQuery
 import com.hsk.transitboard.data.bus.BusArrivalRepository
+import com.hsk.transitboard.data.bus.BusRouteArrival
 import com.hsk.transitboard.data.bus.DefaultBusArrivalRepository
 import com.hsk.transitboard.data.bus.DefaultSavedTransitPairRepository
 import com.hsk.transitboard.data.bus.FakeTransitSearchRepository
@@ -215,26 +216,44 @@ private fun TransitBoardHome(
             return@LaunchedEffect
         }
 
-        arrivalState = ArrivalBoardsUiState.Loading
-        arrivalState = runCatching {
-            withContext(Dispatchers.IO) {
-                selectedPairs
-                    .groupBy { it.stopCity to it.stop }
-                    .map { (key, pairs) ->
-                        arrivalRepository.getArrivals(
-                            BusArrivalQuery(
-                                city = key.first,
-                                stop = key.second,
-                                routes = pairs.map { it.route },
-                                maxVehiclesPerRoute = 2,
+        val pairsToLoad = selectedPairs
+        arrivalState = ArrivalBoardsUiState.Loading(pairsToLoad.toInitialArrivalBoards())
+
+        pairsToLoad
+            .map { pair ->
+                launch {
+                    val board = runCatching {
+                        withContext(Dispatchers.IO) {
+                            arrivalRepository.getArrivals(
+                                BusArrivalQuery(
+                                    city = pair.stopCity,
+                                    stop = pair.stop,
+                                    routes = listOf(pair.route),
+                                    maxVehiclesPerRoute = 2,
+                                ),
+                            )
+                        }
+                    }.getOrElse { throwable ->
+                        BusArrivalBoard(
+                            city = pair.stopCity,
+                            stop = pair.stop,
+                            arrivals = listOf(
+                                BusRouteArrival.Failed(
+                                    route = pair.route,
+                                    throwable = throwable,
+                                ),
                             ),
                         )
                     }
+
+                    arrivalState = ArrivalBoardsUiState.Loading(
+                        arrivalState.currentBoards().withRouteArrivalBoard(board),
+                    )
+                }
             }
-        }.fold(
-            onSuccess = ArrivalBoardsUiState::Loaded,
-            onFailure = { ArrivalBoardsUiState.Failed(it) },
-        )
+            .forEach { it.join() }
+
+        arrivalState = ArrivalBoardsUiState.Loaded(arrivalState.currentBoards())
     }
 
     fun clearSearch() {
@@ -418,6 +437,60 @@ internal fun shouldReloadArrivalsForSelectionChange(
             previousPairIds.isEmpty() ||
                 currentPairIds.any { pairId -> pairId !in previousPairIds }
             )
+
+internal fun List<SavedTransitRouteStopPair>.toInitialArrivalBoards(): List<BusArrivalBoard> =
+    groupBy { it.stopCity to it.stop }
+        .map { (key, _) ->
+            BusArrivalBoard(
+                city = key.first,
+                stop = key.second,
+                arrivals = emptyList(),
+            )
+        }
+
+internal fun List<BusArrivalBoard>.withRouteArrivalBoard(
+    routeBoard: BusArrivalBoard,
+): List<BusArrivalBoard> {
+    val boardIndex = indexOfFirst { board ->
+        board.city == routeBoard.city && board.stop == routeBoard.stop
+    }
+    if (boardIndex == -1) {
+        return this + routeBoard
+    }
+
+    return toMutableList().apply {
+        this[boardIndex] = this[boardIndex].withRouteArrivals(routeBoard.arrivals)
+    }
+}
+
+private fun ArrivalBoardsUiState.currentBoards(): List<BusArrivalBoard> =
+    when (this) {
+        is ArrivalBoardsUiState.Loading -> boards
+        is ArrivalBoardsUiState.Loaded -> boards
+        else -> emptyList()
+    }
+
+private fun BusArrivalBoard.withRouteArrivals(
+    routeArrivals: List<BusRouteArrival>,
+): BusArrivalBoard =
+    copy(
+        arrivals = routeArrivals.fold(arrivals) { currentArrivals, routeArrival ->
+            currentArrivals.withRouteArrival(routeArrival)
+        },
+    )
+
+private fun List<BusRouteArrival>.withRouteArrival(
+    routeArrival: BusRouteArrival,
+): List<BusRouteArrival> {
+    val routeIndex = indexOfFirst { it.route == routeArrival.route }
+    if (routeIndex == -1) {
+        return this + routeArrival
+    }
+
+    return toMutableList().apply {
+        this[routeIndex] = routeArrival
+    }
+}
 
 @Composable
 private fun AddPairTabContent(
