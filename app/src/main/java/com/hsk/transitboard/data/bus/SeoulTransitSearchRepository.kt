@@ -44,6 +44,10 @@ class SeoulTransitSearchRepository(
     }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> {
+        return getRouteOptionsForStop(stop).map { option -> option.route }
+    }
+
+    override suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> {
         val arsId = stop.stop.providerIds.seoulArsId?.takeIf(String::isNotBlank)
             ?: stop.stop.displayId.takeIf(String::isNotBlank)
             ?: return emptyList()
@@ -51,8 +55,11 @@ class SeoulTransitSearchRepository(
         return requestItems(
             endpoint = "stationinfo/getStationByUid",
             parameters = mapOf("arsId" to arsId),
-        ).mapNotNull { item -> item.toRouteCandidateFromStation() }
-            .distinctBy { it.route.providerIds.seoulBusRouteId ?: it.route.routeNumber.value }
+        ).mapNotNull { item -> item.toRouteAtStop() }
+            .distinctBy { option ->
+                option.route.route.providerIds.seoulBusRouteId
+                    ?: option.route.route.routeNumber.value
+            }
     }
 
     private suspend fun searchRoutes(query: String): List<TransitRouteCandidate> =
@@ -244,6 +251,25 @@ class SeoulTransitSearchRepository(
         )
     }
 
+    private fun Element.toRouteAtStop(): TransitRouteAtStop? {
+        val route = toRouteCandidateFromStation() ?: return null
+        val primaryMessage = arrivalMessage("arrmsg1")
+        val secondaryMessage = arrivalMessage("arrmsg2")
+        val arrivalPreview = if (primaryMessage == null && secondaryMessage == null) {
+            null
+        } else {
+            StopRouteArrivalPreview(
+                primaryMessage = primaryMessage,
+                secondaryMessage = secondaryMessage,
+            )
+        }
+
+        return TransitRouteAtStop(
+            route = route,
+            arrivalPreview = arrivalPreview,
+        )
+    }
+
     private fun Element.toStopCandidate(): TransitStopCandidate? {
         val arsId = text("arsId") ?: text("stationNo") ?: return null
         val stationId = text("station")
@@ -378,6 +404,11 @@ class SeoulTransitSearchRepository(
             ?.trim()
             ?.takeIf(String::isNotBlank)
 
+    private fun Element.arrivalMessage(tagName: String): String? =
+        text(tagName)?.takeUnless { message ->
+            message == NO_ARRIVAL_MESSAGE || message == DEPARTURE_WAIT_MESSAGE
+        }
+
     private fun parseFailure(message: String): BusStopDataException =
         BusStopDataException(
             reason = BusStopDataException.Reason.Parse(PROVIDER),
@@ -420,6 +451,8 @@ class SeoulTransitSearchRepository(
         private const val NO_RESULT_CODE = "4"
         private const val SEOUL_ARS_ID_LENGTH = 5
         private const val MAX_DIRECTION_HINTS = 2
+        private const val NO_ARRIVAL_MESSAGE = "없음"
+        private const val DEPARTURE_WAIT_MESSAGE = "출발대기"
         private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
         private const val SEOUL_AIRPORT_ROUTE_TYPE = "1"
         private const val SEOUL_INCHEON_ROUTE_TYPE = "7"

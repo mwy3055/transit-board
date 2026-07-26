@@ -198,14 +198,82 @@ class CompositeTransitSearchRepositoryTest {
         assertEquals(listOf("6104", "H104"), routes.map { it.route.routeNumber.value })
     }
 
+    @Test
+    fun `enriches route options while preserving arrival previews and order`() = runTest {
+        val regionalRoute = route(
+            city = gyeonggiHint,
+            number = "4104\uC6A9\uC778",
+            seoulBusRouteId = "seoul-4104",
+            routeType = TransitRouteType(provider = BusDataProvider.SEOUL, code = "8"),
+        )
+        val seoulRoute = route(city = seoul, number = "104", seoulBusRouteId = "seoul-104")
+        val regionalPreview = StopRouteArrivalPreview("3 minutes", "10 minutes")
+        val seoulPreview = StopRouteArrivalPreview(primaryMessage = "Approaching")
+        val gbisRoute = route(
+            city = yongin,
+            number = "4104",
+            gbisRouteId = "gbis-4104",
+            routeType = TransitRouteType(provider = BusDataProvider.GBIS, code = "11"),
+        )
+        val repository = CompositeTransitSearchRepository(
+            primary = StubTransitSearchRepository(
+                routeOptionsForStop = listOf(
+                    TransitRouteAtStop(regionalRoute, regionalPreview),
+                    TransitRouteAtStop(seoulRoute, seoulPreview),
+                ),
+            ),
+            gyeonggiRepository = StubTransitSearchRepository(
+                searchResults = TransitSearchResults(routes = listOf(gbisRoute), stops = emptyList()),
+            ),
+        )
+
+        val options = repository.getRouteOptionsForStop(seoulStop)
+
+        assertEquals(listOf("4104\uC6A9\uC778", "104"), options.map { it.route.route.routeNumber.value })
+        assertEquals(listOf(regionalPreview, seoulPreview), options.map { it.arrivalPreview })
+        assertEquals("gbis-4104", options.first().route.route.providerIds.gbisRouteId)
+        assertEquals(gbisRoute.route.routeType, options.first().route.route.routeType)
+    }
+
+    @Test
+    fun `keeps route option previews and order when enrichment fails`() = runTest {
+        val firstPreview = StopRouteArrivalPreview(primaryMessage = "3 minutes")
+        val secondPreview = StopRouteArrivalPreview(secondaryMessage = "12 minutes")
+        val repository = CompositeTransitSearchRepository(
+            primary = StubTransitSearchRepository(
+                routeOptionsForStop = listOf(
+                    TransitRouteAtStop(
+                        route(
+                            city = gyeonggiHint,
+                            number = "4104\uC6A9\uC778",
+                            seoulBusRouteId = "seoul-4104",
+                            routeType = TransitRouteType(provider = BusDataProvider.SEOUL, code = "8"),
+                        ),
+                        firstPreview,
+                    ),
+                    TransitRouteAtStop(route(city = seoul, number = "104"), secondPreview),
+                ),
+            ),
+            gyeonggiRepository = ThrowingTransitSearchRepository,
+        )
+
+        val options = repository.getRouteOptionsForStop(seoulStop)
+
+        assertEquals(listOf("4104\uC6A9\uC778", "104"), options.map { it.route.route.routeNumber.value })
+        assertEquals(listOf(firstPreview, secondPreview), options.map { it.arrivalPreview })
+    }
+
     private class StubTransitSearchRepository(
         private val searchResults: TransitSearchResults = TransitSearchResults.Empty,
         private val stops: List<TransitStopCandidate> = emptyList(),
         private val routesForStop: List<TransitRouteCandidate> = emptyList(),
+        private val routeOptionsForStop: List<TransitRouteAtStop>? = null,
     ) : TransitSearchRepository {
         override suspend fun search(input: String): TransitSearchResults = searchResults
         override suspend fun getStopsForRoute(route: TransitRouteCandidate): List<TransitStopCandidate> = stops
         override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> = routesForStop
+        override suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> =
+            routeOptionsForStop ?: routesForStop.map { route -> TransitRouteAtStop(route) }
     }
 
     private object ThrowingTransitSearchRepository : TransitSearchRepository {
@@ -265,6 +333,11 @@ class CompositeTransitSearchRepositoryTest {
         displayName = "\uC11C\uC6B8",
         normalizedName = "seoul",
         providerIds = ProviderCityIds(isSeoul = true),
+    )
+
+    private val seoulStop = TransitStopCandidate(
+        city = seoul,
+        stop = TransitStopRef(displayId = "09168"),
     )
 
     private val yongin = TransitCity(

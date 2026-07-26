@@ -4,6 +4,8 @@ interface TransitSearchRepository {
     suspend fun search(input: String): TransitSearchResults
     suspend fun getStopsForRoute(route: TransitRouteCandidate): List<TransitStopCandidate>
     suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate>
+    suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> =
+        getRoutesForStop(stop).map { route -> TransitRouteAtStop(route = route) }
 }
 
 data class TransitSearchResults(
@@ -19,6 +21,16 @@ data class TransitRouteCandidate(
     val city: TransitCity,
     val route: TransitRouteRef,
     val displayName: String = "${route.routeNumber.value}번",
+)
+
+data class TransitRouteAtStop(
+    val route: TransitRouteCandidate,
+    val arrivalPreview: StopRouteArrivalPreview? = null,
+)
+
+data class StopRouteArrivalPreview(
+    val primaryMessage: String? = null,
+    val secondaryMessage: String? = null,
 )
 
 data class TransitStopDirectionHint(

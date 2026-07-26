@@ -252,6 +252,109 @@ class SeoulTransitSearchRepositoryTest {
     }
 
     @Test
+    fun `returns route options with both arrival messages from one station request`() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <busRouteId>100100009</busRouteId>
+                        <rtNm>104</rtNm>
+                        <routeType>3</routeType>
+                        <adirection>City Hall</adirection>
+                        <arrmsg1>3 minutes 12 seconds</arrmsg1>
+                        <arrmsg2>9 minutes 1 second</arrmsg2>
+                    </itemList>
+                    <itemList>
+                        <arsId>09168</arsId>
+                        <busRouteId>100100014</busRouteId>
+                        <rtNm>109</rtNm>
+                        <routeType>4</routeType>
+                        <adirection>Downtown</adirection>
+                        <arrmsg1>Approaching</arrmsg1>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+            capturedRequests = requests,
+        )
+
+        val options = repository.getRouteOptionsForStop(seoulStop())
+
+        assertEquals(listOf("104", "109"), options.map { it.route.route.routeNumber.value })
+        assertEquals(
+            listOf(
+                StopRouteArrivalPreview(
+                    primaryMessage = "3 minutes 12 seconds",
+                    secondaryMessage = "9 minutes 1 second",
+                ),
+                StopRouteArrivalPreview(primaryMessage = "Approaching"),
+            ),
+            options.map { it.arrivalPreview },
+        )
+        assertEquals(1, requests.size)
+        assertEquals("/api/rest/stationinfo/getStationByUid", requests.single().url.encodedPath)
+        assertEquals("09168", requests.single().url.parameters["arsId"])
+    }
+
+    @Test
+    fun `normalizes unavailable arrival messages without dropping routes`() = runTest {
+        val noArrival = "\uC5C6\uC74C"
+        val departureWait = "\uCD9C\uBC1C\uB300\uAE30"
+        val serviceEnded = "\uC6B4\uD589\uC885\uB8CC"
+        val repository = createRepository(
+            responses = listOf(
+                seoulResponse(
+                    """
+                    <itemList>
+                        <busRouteId>route-104</busRouteId>
+                        <rtNm>104</rtNm>
+                        <arrmsg1>   </arrmsg1>
+                        <arrmsg2>$noArrival</arrmsg2>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>route-109</busRouteId>
+                        <rtNm>109</rtNm>
+                        <arrmsg1>$departureWait</arrmsg1>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>route-152</busRouteId>
+                        <rtNm>152</rtNm>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>route-273</busRouteId>
+                        <rtNm>273</rtNm>
+                        <arrmsg1>$noArrival</arrmsg1>
+                        <arrmsg2>5 minutes</arrmsg2>
+                    </itemList>
+                    <itemList>
+                        <busRouteId>route-421</busRouteId>
+                        <rtNm>421</rtNm>
+                        <arrmsg1>$serviceEnded</arrmsg1>
+                    </itemList>
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        val options = repository.getRouteOptionsForStop(seoulStop())
+
+        assertEquals(listOf("104", "109", "152", "273", "421"), options.map { it.route.route.routeNumber.value })
+        assertEquals(
+            listOf(
+                null,
+                null,
+                null,
+                StopRouteArrivalPreview(secondaryMessage = "5 minutes"),
+                StopRouteArrivalPreview(primaryMessage = serviceEnded),
+            ),
+            options.map { it.arrivalPreview },
+        )
+    }
+
+    @Test
     fun `infers airport route type from Seoul stop route direction`() = runTest {
         val incheonAirport = "\uC778\uCC9C\uACF5\uD56D"
         val repository = createRepository(
@@ -503,6 +606,15 @@ class SeoulTransitSearchRepositoryTest {
             baseUrl = "http://example.test/api/rest",
         )
     }
+
+    private fun seoulStop(): TransitStopCandidate =
+        TransitStopCandidate(
+            city = seoul,
+            stop = TransitStopRef(
+                displayId = "09168",
+                providerIds = ProviderStopIds(seoulArsId = "09168"),
+            ),
+        )
 
     private fun seoulResponse(
         itemXml: String,

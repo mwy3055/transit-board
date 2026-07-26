@@ -55,7 +55,12 @@ class CompositeTransitSearchRepository(
         }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> =
-        primary.getRoutesForStop(stop).map { route -> enrichRoute(route) }
+        getRouteOptionsForStop(stop).map { option -> option.route }
+
+    override suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> =
+        primary.getRouteOptionsForStop(stop).map { option ->
+            option.copy(route = enrichRoute(option.route))
+        }
 
     private suspend fun enrichRoute(route: TransitRouteCandidate): TransitRouteCandidate {
         val routeType = route.route.routeType ?: return route
