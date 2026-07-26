@@ -164,6 +164,8 @@ class SeoulTransitSearchRepositoryTest {
                     <itemList>
                         <arsId>09168</arsId>
                         <station>108000080</station>
+                        <gpsX>127.0184</gpsX>
+                        <gpsY>37.6265</gpsY>
                         <stationNm>송천초등학교.미아뉴타운입구</stationNm>
                     </itemList>
                     <itemList>
@@ -189,6 +191,11 @@ class SeoulTransitSearchRepositoryTest {
 
         assertEquals(listOf("09168", "09169"), stops.map { it.stop.displayId })
         assertEquals(listOf("108000080", "108000081"), stops.map { it.stop.providerIds.seoulStationId })
+        assertEquals(
+            GeoCoordinate(latitude = 37.6265, longitude = 127.0184),
+            stops.first().stopLocation,
+        )
+        assertEquals(null, stops.last().stopLocation)
         assertEquals("/api/rest/busRouteInfo/getStaionByRoute", requests.single().url.encodedPath)
         assertEquals("100100009", requests.single().url.parameters["busRouteId"])
     }

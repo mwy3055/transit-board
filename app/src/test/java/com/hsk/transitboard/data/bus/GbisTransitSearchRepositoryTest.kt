@@ -70,7 +70,9 @@ class GbisTransitSearchRepositoryTest {
                         "mobileNo": 12345,
                         "stationName": "First Stop",
                         "regionName": "부천",
-                        "districtCd": 2
+                        "districtCd": 2,
+                        "x": 126.7662,
+                        "y": 37.5034
                       }
                     ]
                     """.trimIndent(),
@@ -95,6 +97,10 @@ class GbisTransitSearchRepositoryTest {
         assertEquals(listOf("12345"), stops.map { it.stop.displayId })
         assertEquals(listOf("210000001"), stops.map { it.stop.providerIds.gbisStationId })
         assertEquals(listOf("First Stop"), stops.map { it.stop.displayName })
+        assertEquals(
+            GeoCoordinate(latitude = 37.5034, longitude = 126.7662),
+            stops.single().stopLocation,
+        )
     }
 
     private fun createRepository(

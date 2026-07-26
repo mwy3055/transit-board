@@ -52,7 +52,13 @@ class TagoTransitSearchRepositoryTest {
                 tagoResponse(
                     """
                     [
-                      {"nodeid":"NODE-1","nodenm":"First","nodeord":1}
+                      {
+                        "nodeid":"NODE-1",
+                        "nodenm":"First",
+                        "nodeord":1,
+                        "gpslati":37.4563,
+                        "gpslong":126.7052
+                      }
                     ]
                     """.trimIndent(),
                 ),
@@ -72,6 +78,10 @@ class TagoTransitSearchRepositoryTest {
         assertEquals(listOf("NODE-1"), stops.map { it.stop.displayId })
         assertEquals(listOf("NODE-1"), stops.map { it.stop.providerIds.tagoNodeId })
         assertEquals(listOf("First"), stops.map { it.stop.displayName })
+        assertEquals(
+            GeoCoordinate(latitude = 37.4563, longitude = 126.7052),
+            stops.single().stopLocation,
+        )
     }
 
     private fun createRepository(

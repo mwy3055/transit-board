@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SavedTransitPairEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class TransitBoardDatabase : RoomDatabase() {
@@ -25,7 +25,7 @@ abstract class TransitBoardDatabase : RoomDatabase() {
                     context.applicationContext,
                     TransitBoardDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }
@@ -37,6 +37,13 @@ abstract class TransitBoardDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN routeTypeProvider TEXT")
                 db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN routeTypeCode TEXT")
                 db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN routeTypeName TEXT")
+            }
+        }
+
+        internal val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN stopLatitude REAL")
+                db.execSQL("ALTER TABLE saved_transit_pairs ADD COLUMN stopLongitude REAL")
             }
         }
     }

@@ -1,0 +1,218 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "0e30c6409a8687e54605701e5226f22f",
+    "entities": [
+      {
+        "tableName": "saved_transit_pairs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `stopKey` TEXT NOT NULL, `routeKey` TEXT NOT NULL, `stopCityKey` TEXT NOT NULL, `stopCityDisplayName` TEXT NOT NULL, `stopCityNormalizedName` TEXT NOT NULL, `stopCityTagoCityCode` TEXT, `stopCityGbisAreaId` TEXT, `stopCityIsSeoul` INTEGER NOT NULL, `routeCityKey` TEXT NOT NULL, `routeCityDisplayName` TEXT NOT NULL, `routeCityNormalizedName` TEXT NOT NULL, `routeCityTagoCityCode` TEXT, `routeCityGbisAreaId` TEXT, `routeCityIsSeoul` INTEGER NOT NULL, `stopDisplayId` TEXT NOT NULL, `stopDisplayName` TEXT, `stopTagoNodeId` TEXT, `stopSeoulArsId` TEXT, `stopSeoulStationId` TEXT, `stopGbisStationId` TEXT, `routeNumber` TEXT NOT NULL, `routeTagoRouteId` TEXT, `routeSeoulBusRouteId` TEXT, `routeGbisRouteId` TEXT, `routeTypeProvider` TEXT, `routeTypeCode` TEXT, `routeTypeName` TEXT, `sortOrder` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `stopLatitude` REAL, `stopLongitude` REAL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopKey",
+            "columnName": "stopKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeKey",
+            "columnName": "routeKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopCityKey",
+            "columnName": "stopCityKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopCityDisplayName",
+            "columnName": "stopCityDisplayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopCityNormalizedName",
+            "columnName": "stopCityNormalizedName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopCityTagoCityCode",
+            "columnName": "stopCityTagoCityCode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stopCityGbisAreaId",
+            "columnName": "stopCityGbisAreaId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stopCityIsSeoul",
+            "columnName": "stopCityIsSeoul",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeCityKey",
+            "columnName": "routeCityKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeCityDisplayName",
+            "columnName": "routeCityDisplayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeCityNormalizedName",
+            "columnName": "routeCityNormalizedName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeCityTagoCityCode",
+            "columnName": "routeCityTagoCityCode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeCityGbisAreaId",
+            "columnName": "routeCityGbisAreaId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeCityIsSeoul",
+            "columnName": "routeCityIsSeoul",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopDisplayId",
+            "columnName": "stopDisplayId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopDisplayName",
+            "columnName": "stopDisplayName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stopTagoNodeId",
+            "columnName": "stopTagoNodeId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stopSeoulArsId",
+            "columnName": "stopSeoulArsId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stopSeoulStationId",
+            "columnName": "stopSeoulStationId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stopGbisStationId",
+            "columnName": "stopGbisStationId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeNumber",
+            "columnName": "routeNumber",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "routeTagoRouteId",
+            "columnName": "routeTagoRouteId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeSeoulBusRouteId",
+            "columnName": "routeSeoulBusRouteId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeGbisRouteId",
+            "columnName": "routeGbisRouteId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeTypeProvider",
+            "columnName": "routeTypeProvider",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeTypeCode",
+            "columnName": "routeTypeCode",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "routeTypeName",
+            "columnName": "routeTypeName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stopLatitude",
+            "columnName": "stopLatitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "stopLongitude",
+            "columnName": "stopLongitude",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_saved_transit_pairs_stopKey_routeKey",
+            "unique": true,
+            "columnNames": [
+              "stopKey",
+              "routeKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_saved_transit_pairs_stopKey_routeKey` ON `${TABLE_NAME}` (`stopKey`, `routeKey`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0e30c6409a8687e54605701e5226f22f')"
+    ]
+  }
+}

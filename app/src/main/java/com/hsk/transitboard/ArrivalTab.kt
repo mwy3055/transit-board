@@ -29,7 +29,9 @@ import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,6 +56,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +72,7 @@ import com.hsk.transitboard.data.bus.BusApproachPositions
 import com.hsk.transitboard.data.bus.BusDataProvider
 import com.hsk.transitboard.data.bus.BusRouteArrival
 import com.hsk.transitboard.data.bus.BusStopDataException
+import com.hsk.transitboard.data.bus.GeoCoordinate
 import com.hsk.transitboard.data.bus.ProviderCityIds
 import com.hsk.transitboard.data.bus.ProviderRouteIds
 import com.hsk.transitboard.data.bus.ProviderStopIds
@@ -77,6 +83,12 @@ import com.hsk.transitboard.data.bus.TransitRouteRef
 import com.hsk.transitboard.data.bus.TransitRouteStopPair
 import com.hsk.transitboard.data.bus.TransitRouteType
 import com.hsk.transitboard.data.bus.TransitStopRef
+import com.hsk.transitboard.data.bus.toStopIdentityKey
+import com.hsk.transitboard.data.bus.toTransitCityKey
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,12 +100,24 @@ fun ArrivalTabContent(
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
     modifier: Modifier = Modifier,
+    currentLocation: GeoCoordinate? = null,
+    locationState: ArrivalLocationUiState = ArrivalLocationUiState.Idle,
+    isRefreshing: Boolean =
+        arrivalState is ArrivalBoardsUiState.Loading ||
+            locationState is ArrivalLocationUiState.Loading,
+    onLocationAction: (() -> Unit)? = null,
 ) {
-    val stopGroups = remember(pairs) { pairs.toSavedStopGroups() }
-    val canRefresh = pairs.isNotEmpty()
+    val locationAwareGroups = remember(pairs, currentLocation) {
+        buildLocationAwareStopGroups(
+            pairs = pairs,
+            currentLocation = currentLocation,
+        )
+    }
+    val stopGroups = locationAwareGroups.groups
+    val canRefresh = pairs.isNotEmpty() && !isRefreshing
 
     PullToRefreshBox(
-        isRefreshing = arrivalState is ArrivalBoardsUiState.Loading,
+        isRefreshing = isRefreshing,
         onRefresh = {
             if (canRefresh) {
                 onRefresh()
@@ -114,8 +138,10 @@ fun ArrivalTabContent(
                 stopCount = stopGroups.size,
                 routeCount = pairs.size,
                 arrivalState = arrivalState,
+                locationState = locationState,
                 canRefresh = canRefresh,
                 onRefresh = onRefresh,
+                onLocationAction = onLocationAction,
             )
 
             if (stopGroups.isEmpty()) {
@@ -123,6 +149,7 @@ fun ArrivalTabContent(
             } else {
                 StopArrivalCardsContent(
                     stopGroups = stopGroups,
+                    nearestStop = locationAwareGroups.nearestStop,
                     arrivalState = arrivalState,
                     onReorderRoutes = onReorderRoutes,
                     onRemove = onRemove,
@@ -137,8 +164,10 @@ private fun ArrivalHeader(
     stopCount: Int,
     routeCount: Int,
     arrivalState: ArrivalBoardsUiState,
+    locationState: ArrivalLocationUiState,
     canRefresh: Boolean,
     onRefresh: () -> Unit,
+    onLocationAction: (() -> Unit)?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -168,10 +197,15 @@ private fun ArrivalHeader(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
-                    contentDescription = "도착 정보 새로고침",
+                    contentDescription = "도착 정보와 현재 위치 새로고침",
                 )
             }
         }
+
+        LocationStatusRow(
+            locationState = locationState,
+            onLocationAction = onLocationAction,
+        )
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,6 +213,33 @@ private fun ArrivalHeader(
         ) {
             SummaryChip(text = "${stopCount}개 정류장")
             SummaryChip(text = "${routeCount}개 노선")
+        }
+    }
+}
+
+@Composable
+private fun LocationStatusRow(
+    locationState: ArrivalLocationUiState,
+    onLocationAction: (() -> Unit)?,
+) {
+    val statusText = locationState.statusTextOrNull() ?: return
+    val actionLabel = locationState.actionLabelOrNull()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            modifier = Modifier.weight(1f),
+            text = statusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = locationState.statusColor(),
+        )
+        if (actionLabel != null && onLocationAction != null) {
+            TextButton(onClick = onLocationAction) {
+                Text(text = actionLabel)
+            }
         }
     }
 }
@@ -233,17 +294,18 @@ private fun ArrivalEmptyState() {
 @Composable
 private fun StopArrivalCardsContent(
     stopGroups: List<SavedStopGroup>,
+    nearestStop: NearestSavedStop?,
     arrivalState: ArrivalBoardsUiState,
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
     val boardsByStop = when (arrivalState) {
         is ArrivalBoardsUiState.Loading -> arrivalState.boards.associateBy {
-            SavedStopKey(city = it.city, stop = it.stop)
+            savedStopIdentity(city = it.city, stop = it.stop)
         }
 
         is ArrivalBoardsUiState.Loaded -> arrivalState.boards.associateBy {
-            SavedStopKey(city = it.city, stop = it.stop)
+            savedStopIdentity(city = it.city, stop = it.stop)
         }
 
         else -> emptyMap()
@@ -257,21 +319,26 @@ private fun StopArrivalCardsContent(
         stopGroups.forEach { group ->
             val expansionKey = group.expansionKey
             val expanded = expansionKey !in collapsedStopKeys
-            StopArrivalCard(
-                group = group,
-                board = boardsByStop[group.key],
-                expanded = expanded,
-                showMissingArrivals = arrivalState is ArrivalBoardsUiState.Loaded,
-                onExpandedChange = { nextExpanded ->
-                    collapsedStopKeys = if (nextExpanded) {
-                        collapsedStopKeys - expansionKey
-                    } else {
-                        (collapsedStopKeys + expansionKey).distinct()
-                    }
-                },
-                onReorderRoutes = onReorderRoutes,
-                onRemove = onRemove,
-            )
+            key(group.identity.stopKey) {
+                StopArrivalCard(
+                    group = group,
+                    nearestDistanceMeters = nearestStop
+                        ?.takeIf { it.identity == group.identity }
+                        ?.distanceMeters,
+                    board = boardsByStop[group.identity],
+                    expanded = expanded,
+                    showMissingArrivals = arrivalState is ArrivalBoardsUiState.Loaded,
+                    onExpandedChange = { nextExpanded ->
+                        collapsedStopKeys = if (nextExpanded) {
+                            collapsedStopKeys - expansionKey
+                        } else {
+                            (collapsedStopKeys + expansionKey).distinct()
+                        }
+                    },
+                    onReorderRoutes = onReorderRoutes,
+                    onRemove = onRemove,
+                )
+            }
         }
     }
 }
@@ -279,6 +346,7 @@ private fun StopArrivalCardsContent(
 @Composable
 private fun StopArrivalCard(
     group: SavedStopGroup,
+    nearestDistanceMeters: Double?,
     board: BusArrivalBoard?,
     expanded: Boolean,
     showMissingArrivals: Boolean,
@@ -286,15 +354,31 @@ private fun StopArrivalCard(
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
+    val nearestLabel = nearestDistanceMeters?.let(::nearestStopLabel)
+    val cardModifier = if (nearestLabel == null) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .semantics {
+                stateDescription = nearestLabel
+            }
+    }
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = cardModifier,
         shape = RoundedCornerShape(8.dp),
+        colors = if (nearestLabel == null) {
+            CardDefaults.elevatedCardColors()
+        } else {
+            CardDefaults.elevatedCardColors(containerColor = NearestStopContainerColor)
+        },
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             StopArrivalCardHeader(
                 group = group,
+                nearestLabel = nearestLabel,
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
             )
@@ -329,6 +413,7 @@ private fun StopArrivalCard(
 @Composable
 private fun StopArrivalCardHeader(
     group: SavedStopGroup,
+    nearestLabel: String?,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
@@ -341,6 +426,9 @@ private fun StopArrivalCardHeader(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
+            if (nearestLabel != null) {
+                NearestStopBadge(label = nearestLabel)
+            }
             Text(
                 text = group.stop.displayName ?: group.stop.displayId,
                 style = MaterialTheme.typography.titleMedium,
@@ -369,6 +457,32 @@ private fun StopArrivalCardHeader(
                 } else {
                     "정류장 펼치기"
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NearestStopBadge(label: String) {
+    Surface(
+        color = NearestStopAccentColor.copy(alpha = 0.12f),
+        contentColor = NearestStopAccentColor,
+        shape = RoundedCornerShape(999.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                modifier = Modifier.size(15.dp),
+                imageVector = Icons.Filled.LocationOn,
+                contentDescription = null,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
             )
         }
     }
@@ -958,6 +1072,20 @@ sealed interface ArrivalBoardsUiState {
     data class Failed(val throwable: Throwable) : ArrivalBoardsUiState
 }
 
+sealed interface ArrivalLocationUiState {
+    data object Idle : ArrivalLocationUiState
+    data object Loading : ArrivalLocationUiState
+    data object Current : ArrivalLocationUiState
+    data object LastKnown : ArrivalLocationUiState
+    data object PermissionRequired : ArrivalLocationUiState
+    data object PrecisePermissionRequired : ArrivalLocationUiState
+    data object LocationDisabled : ArrivalLocationUiState
+    data object StopCoordinatesIncomplete : ArrivalLocationUiState
+    data class Failed(
+        val message: String = "현재 위치를 가져오지 못했습니다.",
+    ) : ArrivalLocationUiState
+}
+
 @Composable
 private fun ArrivalBoardsUiState.statusColor(): Color =
     when (this) {
@@ -972,6 +1100,43 @@ private fun ArrivalBoardsUiState.statusText(): String =
         is ArrivalBoardsUiState.Loading -> "불러오는 중..."
         is ArrivalBoardsUiState.Failed -> "오류: ${throwable.toDisplayMessage()}"
         is ArrivalBoardsUiState.Loaded -> "방금 갱신"
+    }
+
+@Composable
+private fun ArrivalLocationUiState.statusColor(): Color =
+    when (this) {
+        is ArrivalLocationUiState.Failed -> MaterialTheme.colorScheme.error
+        ArrivalLocationUiState.Loading -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+internal fun ArrivalLocationUiState.statusTextOrNull(): String? =
+    when (this) {
+        ArrivalLocationUiState.Idle -> null
+        ArrivalLocationUiState.Loading -> "현재 위치 확인 중..."
+        ArrivalLocationUiState.Current -> "현재 위치 기준으로 가까운 정류장을 표시합니다."
+        ArrivalLocationUiState.LastKnown ->
+            "현재 위치를 가져오지 못해 마지막 위치 기준으로 표시합니다."
+        ArrivalLocationUiState.PermissionRequired ->
+            "가까운 정류장을 표시하려면 위치 권한이 필요합니다."
+        ArrivalLocationUiState.PrecisePermissionRequired ->
+            "가까운 정류장을 표시하려면 정확한 위치를 허용해 주세요."
+        ArrivalLocationUiState.LocationDisabled ->
+            "가까운 정류장을 표시하려면 기기의 위치를 켜 주세요."
+        ArrivalLocationUiState.StopCoordinatesIncomplete ->
+            "일부 정류장의 위치를 확인하지 못했습니다."
+        is ArrivalLocationUiState.Failed -> message
+    }
+
+internal fun ArrivalLocationUiState.actionLabelOrNull(): String? =
+    when (this) {
+        ArrivalLocationUiState.PermissionRequired -> "위치 권한 허용"
+        ArrivalLocationUiState.PrecisePermissionRequired -> "정확한 위치 허용"
+        ArrivalLocationUiState.LocationDisabled -> "위치 설정"
+        ArrivalLocationUiState.StopCoordinatesIncomplete,
+        is ArrivalLocationUiState.Failed,
+        -> "다시 시도"
+        else -> null
     }
 
 fun Throwable.toDisplayMessage(): String =
@@ -1001,49 +1166,136 @@ fun Throwable.toDisplayMessage(): String =
         else -> message ?: javaClass.simpleName
     }
 
-private data class SavedStopKey(
-    val city: TransitCity,
-    val stop: TransitStopRef,
-)
+internal data class SavedStopIdentity(
+    val stopKey: String,
+) {
+    val serialized: String
+        get() = stopKey
+}
 
-private data class SavedStopGroup(
+internal data class SavedStopGroup(
     val stopCity: TransitCity,
     val stop: TransitStopRef,
     val pairs: List<SavedTransitRouteStopPair>,
     val sortOrder: Int,
-) {
-    val key: SavedStopKey
-        get() = SavedStopKey(city = stopCity, stop = stop)
-}
+    val identity: SavedStopIdentity,
+)
+
+internal data class NearestSavedStop(
+    val identity: SavedStopIdentity,
+    val distanceMeters: Double,
+)
+
+internal data class LocationAwareStopGroups(
+    val groups: List<SavedStopGroup>,
+    val nearestStop: NearestSavedStop?,
+)
 
 private val SavedStopGroup.expansionKey: String
-    get() {
-        val providerStopKey = stop.providerIds.seoulArsId
-            ?: stop.providerIds.seoulStationId
-            ?: stop.providerIds.tagoNodeId
-            ?: stop.providerIds.gbisStationId
-            ?: stop.displayId
-        return "${stopCity.normalizedName}:$providerStopKey"
-    }
+    get() = identity.serialized
 
-private fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStopGroup> =
-    groupBy { SavedStopKey(city = it.stopCity, stop = it.stop) }
-        .map { (key, pairs) ->
+internal fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStopGroup> =
+    groupBy { pair -> savedStopIdentity(city = pair.stopCity, stop = pair.stop) }
+        .map { (identity, pairs) ->
             val sortedPairs = pairs.sortedWith(
                 compareBy<SavedTransitRouteStopPair> { it.sortOrder }
                     .thenBy { it.id },
             )
             SavedStopGroup(
-                stopCity = key.city,
-                stop = key.stop,
+                stopCity = sortedPairs.first().stopCity,
+                stop = sortedPairs.first().stop,
                 pairs = sortedPairs,
                 sortOrder = sortedPairs.first().sortOrder,
+                identity = identity,
             )
         }
         .sortedWith(
             compareBy<SavedStopGroup> { it.sortOrder }
                 .thenBy { it.stop.displayId },
         )
+
+internal fun buildLocationAwareStopGroups(
+    pairs: List<SavedTransitRouteStopPair>,
+    currentLocation: GeoCoordinate?,
+    maxDistanceMeters: Double = NEAREST_STOP_MAX_DISTANCE_METERS,
+): LocationAwareStopGroups {
+    require(maxDistanceMeters >= 0.0) { "maxDistanceMeters must not be negative." }
+
+    val groups = pairs.toSavedStopGroups()
+    if (groups.isEmpty() || currentLocation == null) {
+        return LocationAwareStopGroups(groups = groups, nearestStop = null)
+    }
+
+    val locatedGroups = groups.map { group ->
+        group to group.pairs.firstNotNullOfOrNull { it.stopLocation }
+    }
+    if (locatedGroups.any { (_, location) -> location == null }) {
+        return LocationAwareStopGroups(groups = groups, nearestStop = null)
+    }
+
+    val nearestStop = locatedGroups
+        .map { (group, location) ->
+            NearestSavedStop(
+                identity = group.identity,
+                distanceMeters = haversineDistanceMeters(
+                    first = currentLocation,
+                    second = checkNotNull(location),
+                ),
+            )
+        }
+        .minByOrNull { it.distanceMeters }
+        ?.takeIf {
+            it.distanceMeters <= maxDistanceMeters + DISTANCE_COMPARISON_EPSILON_METERS
+        }
+        ?: return LocationAwareStopGroups(groups = groups, nearestStop = null)
+
+    val nearestGroupIndex = groups.indexOfFirst { it.identity == nearestStop.identity }
+    val promotedGroups = if (nearestGroupIndex <= 0) {
+        groups
+    } else {
+        buildList(groups.size) {
+            add(groups[nearestGroupIndex])
+            groups.forEachIndexed { index, group ->
+                if (index != nearestGroupIndex) {
+                    add(group)
+                }
+            }
+        }
+    }
+    return LocationAwareStopGroups(
+        groups = promotedGroups,
+        nearestStop = nearestStop,
+    )
+}
+
+internal fun savedStopIdentity(
+    city: TransitCity,
+    stop: TransitStopRef,
+): SavedStopIdentity = SavedStopIdentity(
+    stopKey = stop.toStopIdentityKey(city.toTransitCityKey()),
+)
+
+internal fun haversineDistanceMeters(
+    first: GeoCoordinate,
+    second: GeoCoordinate,
+): Double {
+    val firstLatitude = Math.toRadians(first.latitude)
+    val secondLatitude = Math.toRadians(second.latitude)
+    val latitudeDelta = secondLatitude - firstLatitude
+    val longitudeDelta = Math.toRadians(second.longitude - first.longitude)
+    val haversine =
+        sin(latitudeDelta / 2.0) * sin(latitudeDelta / 2.0) +
+            cos(firstLatitude) * cos(secondLatitude) *
+            sin(longitudeDelta / 2.0) * sin(longitudeDelta / 2.0)
+    val centralAngle = 2.0 * atan2(
+        sqrt(haversine.coerceIn(0.0, 1.0)),
+        sqrt((1.0 - haversine).coerceIn(0.0, 1.0)),
+    )
+    return EARTH_RADIUS_METERS * centralAngle
+}
+
+internal fun nearestStopLabel(distanceMeters: Double): String =
+    "가장 가까움 · 약 ${distanceMeters.coerceAtLeast(0.0).roundToInt()} m"
 
 private fun List<SavedTransitRouteStopPair>.moveItem(
     fromIndex: Int,
@@ -1136,6 +1388,12 @@ internal fun normalizeRouteDragTopOffsets(
         .toMap()
 }
 
+private val NearestStopContainerColor = Color(0xFFE3F2FD)
+private val NearestStopAccentColor = Color(0xFF1565C0)
+
+private const val EARTH_RADIUS_METERS = 6_371_000.0
+private const val DISTANCE_COMPARISON_EPSILON_METERS = 1e-6
+internal const val NEAREST_STOP_MAX_DISTANCE_METERS = 1_000.0
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
 
 @Preview(showBackground = true)

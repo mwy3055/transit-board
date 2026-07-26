@@ -154,6 +154,10 @@ class GbisTransitSearchRepository(
                 displayName = text("stationName"),
                 providerIds = ProviderStopIds(gbisStationId = stationId),
             ),
+            stopLocation = geoCoordinateOrNull(
+                latitude = text("y")?.toDoubleOrNull(),
+                longitude = text("x")?.toDoubleOrNull(),
+            ),
         )
     }
 

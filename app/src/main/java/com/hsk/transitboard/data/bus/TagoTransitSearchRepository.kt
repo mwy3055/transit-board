@@ -171,6 +171,10 @@ class TagoTransitSearchRepository(
                 displayName = text("nodenm"),
                 providerIds = ProviderStopIds(tagoNodeId = nodeId),
             ),
+            stopLocation = geoCoordinateOrNull(
+                latitude = text("gpslati")?.toDoubleOrNull(),
+                longitude = text("gpslong")?.toDoubleOrNull(),
+            ),
         )
     }
 

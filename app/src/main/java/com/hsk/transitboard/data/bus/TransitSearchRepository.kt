@@ -26,10 +26,25 @@ data class TransitStopDirectionHint(
     val destination: String,
 )
 
+data class GeoCoordinate(
+    val latitude: Double,
+    val longitude: Double,
+) {
+    init {
+        require(latitude.isFinite() && latitude in -90.0..90.0) {
+            "latitude must be finite and between -90 and 90."
+        }
+        require(longitude.isFinite() && longitude in -180.0..180.0) {
+            "longitude must be finite and between -180 and 180."
+        }
+    }
+}
+
 data class TransitStopCandidate(
     val city: TransitCity,
     val stop: TransitStopRef,
     val directionHints: List<TransitStopDirectionHint> = emptyList(),
+    val stopLocation: GeoCoordinate? = null,
 ) {
     val displayName: String
         get() = stop.displayName ?: stop.displayId
@@ -40,7 +55,21 @@ data class TransitRouteStopPair(
     val stop: TransitStopRef,
     val routeCity: TransitCity,
     val route: TransitRouteRef,
+    val stopLocation: GeoCoordinate? = null,
 )
+
+internal fun geoCoordinateOrNull(
+    latitude: Double?,
+    longitude: Double?,
+): GeoCoordinate? {
+    if (latitude == null || longitude == null) {
+        return null
+    }
+
+    return runCatching {
+        GeoCoordinate(latitude = latitude, longitude = longitude)
+    }.getOrNull()
+}
 
 class FakeTransitSearchRepository : TransitSearchRepository {
     private val city = TransitCity(
@@ -53,10 +82,10 @@ class FakeTransitSearchRepository : TransitSearchRepository {
     private val route109 = route(number = "109", seoulBusRouteId = "100100014")
     private val route152 = route(number = "152", seoulBusRouteId = "100100031")
 
-    private val stop09166 = stop(displayId = "09166", name = "삼양동사거리")
-    private val stop09167 = stop(displayId = "09167", name = "우이초교정문입구")
-    private val stop09168 = stop(displayId = "09168", name = "삼양동사거리.래미안트리베라")
-    private val stop09169 = stop(displayId = "09169", name = "삼양초등학교")
+    private val stop09166 = stop("09166", "삼양동사거리", 37.6211, 127.0202)
+    private val stop09167 = stop("09167", "우이초교정문입구", 37.6220, 127.0197)
+    private val stop09168 = stop("09168", "삼양동사거리.래미안트리베라", 37.6204, 127.0189)
+    private val stop09169 = stop("09169", "삼양초등학교", 37.6195, 127.0184)
 
     private val routes = listOf(route104, route109, route152)
     private val stops = listOf(stop09166, stop09167, stop09168, stop09169)
@@ -111,6 +140,8 @@ class FakeTransitSearchRepository : TransitSearchRepository {
     private fun stop(
         displayId: String,
         name: String,
+        latitude: Double,
+        longitude: Double,
     ): TransitStopCandidate =
         TransitStopCandidate(
             city = city,
@@ -119,6 +150,7 @@ class FakeTransitSearchRepository : TransitSearchRepository {
                 displayName = name,
                 providerIds = ProviderStopIds(seoulArsId = displayId),
             ),
+            stopLocation = GeoCoordinate(latitude = latitude, longitude = longitude),
         )
 
     private fun TransitRouteCandidate.matches(query: String): Boolean =

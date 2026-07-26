@@ -29,6 +29,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField(
             "String",
@@ -45,6 +46,10 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+
+    sourceSets {
+        getByName("androidTest").assets.directories.add("$projectDir/schemas")
     }
 
     compileOptions {
@@ -71,11 +76,16 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(platform(libs.androidx.compose.bom))
 
+    implementation(libs.androidx.core.ktx)
     implementation(libs.bundles.compose)
     implementation(libs.bundles.ktor)
     implementation(libs.room.runtime)
 
     debugImplementation(libs.bundles.compose.debug)
+
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.room.testing)
 
     ksp(libs.room.compiler)
 

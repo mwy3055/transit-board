@@ -252,6 +252,7 @@ class SeoulTransitSearchRepository(
             arsId = arsId,
             stationId = stationId,
             name = name,
+            stopLocation = toStopLocation(),
         )
     }
 
@@ -263,6 +264,7 @@ class SeoulTransitSearchRepository(
             arsId = arsId,
             stationId = stationId,
             name = name,
+            stopLocation = toStopLocation(),
         )
     }
 
@@ -274,6 +276,7 @@ class SeoulTransitSearchRepository(
             arsId = arsId,
             stationId = stationId,
             name = name,
+            stopLocation = toStopLocation(),
         )
     }
 
@@ -304,6 +307,7 @@ class SeoulTransitSearchRepository(
         arsId: String,
         stationId: String?,
         name: String?,
+        stopLocation: GeoCoordinate?,
     ): TransitStopCandidate =
         TransitStopCandidate(
             city = SEOUL_CITY,
@@ -315,6 +319,13 @@ class SeoulTransitSearchRepository(
                     seoulStationId = stationId,
                 ),
             ),
+            stopLocation = stopLocation,
+        )
+
+    private fun Element.toStopLocation(): GeoCoordinate? =
+        geoCoordinateOrNull(
+            latitude = text("gpsY")?.toDoubleOrNull(),
+            longitude = text("gpsX")?.toDoubleOrNull(),
         )
 
     private fun buildRouteDisplayName(

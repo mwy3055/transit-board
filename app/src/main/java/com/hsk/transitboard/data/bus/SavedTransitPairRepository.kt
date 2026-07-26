@@ -16,6 +16,11 @@ import kotlinx.coroutines.sync.withLock
 interface SavedTransitPairRepository {
     fun observePairs(): Flow<List<SavedTransitRouteStopPair>>
     suspend fun upsertPair(pair: TransitRouteStopPair): Long
+    suspend fun updateStopLocation(
+        stopCity: TransitCity,
+        stop: TransitStopRef,
+        stopLocation: GeoCoordinate,
+    )
     suspend fun reorderPairs(pairs: List<SavedTransitRouteStopPair>)
     suspend fun deletePair(id: Long)
 }
@@ -29,6 +34,7 @@ data class SavedTransitRouteStopPair(
     val sortOrder: Int,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val stopLocation: GeoCoordinate? = null,
 ) {
     val pair: TransitRouteStopPair
         get() = TransitRouteStopPair(
@@ -36,6 +42,7 @@ data class SavedTransitRouteStopPair(
             stop = stop,
             routeCity = routeCity,
             route = route,
+            stopLocation = stopLocation,
         )
 }
 
@@ -53,29 +60,33 @@ class DefaultSavedTransitPairRepository(
     override suspend fun upsertPair(pair: TransitRouteStopPair): Long {
         val keys = pair.toSavedTransitPairKeys()
         val timestamp = nowMillis()
-        val nextSortOrder = (dao.maxSortOrder() ?: -1) + 1
-        val insertId = dao.insertIgnoring(
+        return dao.upsertAndPropagateStopLocation(
             pair.toSavedTransitPairEntity(
                 keys = keys,
-                sortOrder = nextSortOrder,
+                sortOrder = 0,
                 createdAtMillis = timestamp,
                 updatedAtMillis = timestamp,
             ),
-        )
-
-        if (insertId != INSERT_CONFLICT) {
-            return insertId
-        }
-
-        dao.touchByKeys(
-            stopKey = keys.stopKey,
+            stopKeys = pair.stop.toStopKeys(keys.stopCityKey),
             routeKey = keys.routeKey,
             updatedAtMillis = timestamp,
         )
-        return dao.findIdByKeys(
-            stopKey = keys.stopKey,
-            routeKey = keys.routeKey,
-        ) ?: INSERT_CONFLICT
+    }
+
+    override suspend fun updateStopLocation(
+        stopCity: TransitCity,
+        stop: TransitStopRef,
+        stopLocation: GeoCoordinate,
+    ) {
+        val stopKeys = stop.toStopKeys(stopCity.toTransitCityKey())
+        dao.updateStopLocationByStopAliases(
+            stopKeys = stopKeys,
+            seoulArsId = stop.providerIds.seoulArsId?.takeIf(String::isNotBlank),
+            seoulStationId = stop.providerIds.seoulStationId?.takeIf(String::isNotBlank),
+            stopLatitude = stopLocation.latitude,
+            stopLongitude = stopLocation.longitude,
+            updatedAtMillis = nowMillis(),
+        )
     }
 
     override suspend fun deletePair(id: Long) {
@@ -113,10 +124,6 @@ class DefaultSavedTransitPairRepository(
             )
         }
     }
-
-    private companion object {
-        const val INSERT_CONFLICT = -1L
-    }
 }
 
 @Dao
@@ -134,27 +141,134 @@ interface SavedTransitPairDao {
         """
         SELECT id
         FROM saved_transit_pairs
-        WHERE stopKey = :stopKey AND routeKey = :routeKey
+        WHERE routeKey = :routeKey
+          AND (
+            stopKey IN (:stopKeys)
+            OR (:seoulArsId IS NOT NULL AND stopSeoulArsId = :seoulArsId)
+            OR (:seoulStationId IS NOT NULL AND stopSeoulStationId = :seoulStationId)
+          )
+        ORDER BY id ASC
         LIMIT 1
         """,
     )
-    suspend fun findIdByKeys(
-        stopKey: String,
+    suspend fun findIdByStopAliases(
+        stopKeys: List<String>,
         routeKey: String,
+        seoulArsId: String?,
+        seoulStationId: String?,
     ): Long?
 
     @Query(
         """
         UPDATE saved_transit_pairs
         SET updatedAtMillis = :updatedAtMillis
-        WHERE stopKey = :stopKey AND routeKey = :routeKey
+        WHERE routeKey = :routeKey
+          AND (
+            stopKey IN (:stopKeys)
+            OR (:seoulArsId IS NOT NULL AND stopSeoulArsId = :seoulArsId)
+            OR (:seoulStationId IS NOT NULL AND stopSeoulStationId = :seoulStationId)
+          )
         """,
     )
-    suspend fun touchByKeys(
-        stopKey: String,
+    suspend fun touchByStopAliases(
+        stopKeys: List<String>,
         routeKey: String,
+        seoulArsId: String?,
+        seoulStationId: String?,
         updatedAtMillis: Long,
     )
+
+    @Query(
+        """
+        UPDATE saved_transit_pairs
+        SET stopLatitude = :stopLatitude,
+            stopLongitude = :stopLongitude,
+            updatedAtMillis = :updatedAtMillis
+        WHERE stopKey IN (:stopKeys)
+           OR (:seoulArsId IS NOT NULL AND stopSeoulArsId = :seoulArsId)
+           OR (:seoulStationId IS NOT NULL AND stopSeoulStationId = :seoulStationId)
+        """,
+    )
+    suspend fun updateStopLocationByStopAliases(
+        stopKeys: List<String>,
+        seoulArsId: String?,
+        seoulStationId: String?,
+        stopLatitude: Double,
+        stopLongitude: Double,
+        updatedAtMillis: Long,
+    )
+
+    @Transaction
+    suspend fun upsertAndPropagateStopLocation(
+        entity: SavedTransitPairEntity,
+        stopKeys: List<String>,
+        routeKey: String,
+        updatedAtMillis: Long,
+    ): Long {
+        require(stopKeys.isNotEmpty()) { "stopKeys cannot be empty" }
+        val stopLatitude = entity.stopLatitude
+        val stopLongitude = entity.stopLongitude
+        val seoulArsId = entity.stopSeoulArsId?.takeIf(String::isNotBlank)
+        val seoulStationId = entity.stopSeoulStationId?.takeIf(String::isNotBlank)
+        val existingId = findIdByStopAliases(
+            stopKeys = stopKeys,
+            routeKey = routeKey,
+            seoulArsId = seoulArsId,
+            seoulStationId = seoulStationId,
+        )
+        if (existingId != null) {
+            if (stopLatitude != null && stopLongitude != null) {
+                updateStopLocationByStopAliases(
+                    stopKeys = stopKeys,
+                    seoulArsId = seoulArsId,
+                    seoulStationId = seoulStationId,
+                    stopLatitude = stopLatitude,
+                    stopLongitude = stopLongitude,
+                    updatedAtMillis = updatedAtMillis,
+                )
+            }
+            touchByStopAliases(
+                stopKeys = stopKeys,
+                routeKey = routeKey,
+                seoulArsId = seoulArsId,
+                seoulStationId = seoulStationId,
+                updatedAtMillis = updatedAtMillis,
+            )
+            return existingId
+        }
+
+        val entityWithSortOrder = entity.copy(
+            sortOrder = (maxSortOrder() ?: -1) + 1,
+        )
+        val insertId = insertIgnoring(entityWithSortOrder)
+        if (stopLatitude != null && stopLongitude != null) {
+            updateStopLocationByStopAliases(
+                stopKeys = stopKeys,
+                seoulArsId = seoulArsId,
+                seoulStationId = seoulStationId,
+                stopLatitude = stopLatitude,
+                stopLongitude = stopLongitude,
+                updatedAtMillis = updatedAtMillis,
+            )
+        }
+        if (insertId != INSERT_CONFLICT) {
+            return insertId
+        }
+
+        touchByStopAliases(
+            stopKeys = stopKeys,
+            routeKey = routeKey,
+            seoulArsId = seoulArsId,
+            seoulStationId = seoulStationId,
+            updatedAtMillis = updatedAtMillis,
+        )
+        return findIdByStopAliases(
+            stopKeys = stopKeys,
+            routeKey = routeKey,
+            seoulArsId = seoulArsId,
+            seoulStationId = seoulStationId,
+        ) ?: INSERT_CONFLICT
+    }
 
     @Query("DELETE FROM saved_transit_pairs WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -238,6 +352,8 @@ data class SavedTransitPairEntity(
     val sortOrder: Int,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val stopLatitude: Double? = null,
+    val stopLongitude: Double? = null,
 )
 
 internal data class SavedTransitPairKeys(
@@ -284,6 +400,8 @@ internal fun TransitRouteStopPair.toSavedTransitPairEntity(
         sortOrder = sortOrder,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
+        stopLatitude = stopLocation?.latitude,
+        stopLongitude = stopLocation?.longitude,
     )
 
 internal fun SavedTransitPairEntity.toDomain(): SavedTransitRouteStopPair =
@@ -329,6 +447,10 @@ internal fun SavedTransitPairEntity.toDomain(): SavedTransitRouteStopPair =
         sortOrder = sortOrder,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
+        stopLocation = geoCoordinateOrNull(
+            latitude = stopLatitude,
+            longitude = stopLongitude,
+        ),
     )
 
 private fun SavedTransitPairEntity.toTransitRouteType(): TransitRouteType? {
@@ -354,7 +476,7 @@ internal fun TransitRouteStopPair.toSavedTransitPairKeys(): SavedTransitPairKeys
     )
 }
 
-private fun TransitCity.toTransitCityKey(): String =
+internal fun TransitCity.toTransitCityKey(): String =
     when {
         providerIds.isSeoul -> "seoul"
         providerIds.gbisAreaId.hasText() -> "gbis:${providerIds.gbisAreaId}"
@@ -362,13 +484,30 @@ private fun TransitCity.toTransitCityKey(): String =
         else -> "display:${normalizedName.trim().lowercase()}"
     }
 
-private fun TransitStopRef.toStopKey(stopCityKey: String): String =
+internal fun TransitStopRef.toStopKey(stopCityKey: String): String =
+    toStopKeys(stopCityKey).first()
+
+internal fun TransitStopRef.toStopKeys(stopCityKey: String): List<String> =
     when {
-        providerIds.seoulStationId.hasText() -> "seoul-station:${providerIds.seoulStationId}"
+        providerIds.seoulStationId.hasText() || providerIds.seoulArsId.hasText() ->
+            listOfNotNull(
+                providerIds.seoulStationId
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { "seoul-station:$it" },
+                providerIds.seoulArsId
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { "seoul-ars:$it" },
+            )
+
+        providerIds.gbisStationId.hasText() -> listOf("gbis:${providerIds.gbisStationId}")
+        providerIds.tagoNodeId.hasText() -> listOf("tago:${providerIds.tagoNodeId}")
+        else -> listOf("$stopCityKey:display-stop:${displayId.trim()}")
+    }
+
+internal fun TransitStopRef.toStopIdentityKey(stopCityKey: String): String =
+    when {
         providerIds.seoulArsId.hasText() -> "seoul-ars:${providerIds.seoulArsId}"
-        providerIds.gbisStationId.hasText() -> "gbis:${providerIds.gbisStationId}"
-        providerIds.tagoNodeId.hasText() -> "tago:${providerIds.tagoNodeId}"
-        else -> "$stopCityKey:display-stop:${displayId.trim()}"
+        else -> toStopKey(stopCityKey)
     }
 
 private fun TransitRouteRef.toRouteKey(routeCityKey: String): String =
@@ -381,3 +520,5 @@ private fun TransitRouteRef.toRouteKey(routeCityKey: String): String =
 
 private fun String?.hasText(): Boolean =
     !isNullOrBlank()
+
+private const val INSERT_CONFLICT = -1L

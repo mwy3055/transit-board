@@ -1,9 +1,18 @@
 package com.hsk.transitboard
 
+import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.location.LocationManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -49,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +76,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import com.hsk.transitboard.data.bus.BusArrivalBoard
 import com.hsk.transitboard.data.bus.BusArrivalQuery
 import com.hsk.transitboard.data.bus.BusArrivalRepository
@@ -76,6 +91,7 @@ import com.hsk.transitboard.data.bus.DefaultSavedTransitPairRepository
 import com.hsk.transitboard.data.bus.FakeTransitSearchRepository
 import com.hsk.transitboard.data.bus.GbisBusStopDataStore
 import com.hsk.transitboard.data.bus.GbisTransitSearchRepository
+import com.hsk.transitboard.data.bus.GeoCoordinate
 import com.hsk.transitboard.data.bus.SavedTransitPairRepository
 import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import com.hsk.transitboard.data.bus.SeoulBusStopDataStore
@@ -88,8 +104,13 @@ import com.hsk.transitboard.data.bus.TransitRouteStopPair
 import com.hsk.transitboard.data.bus.TransitSearchRepository
 import com.hsk.transitboard.data.bus.TransitSearchResults
 import com.hsk.transitboard.data.bus.TransitStopCandidate
-import kotlinx.coroutines.Dispatchers
+import com.hsk.transitboard.location.CurrentLocationProvider
+import com.hsk.transitboard.location.CurrentLocationResult
+import com.hsk.transitboard.location.LocationManagerCurrentLocationProvider
+import com.hsk.transitboard.location.LocationPermissionState
+import com.hsk.transitboard.location.resolveLocationPermissionState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,12 +125,17 @@ class MainActivity : ComponentActivity() {
             val savedPairRepository = remember {
                 createSavedTransitPairRepository(applicationContext)
             }
+            val currentLocationProvider = remember {
+                LocationManagerCurrentLocationProvider(applicationContext)
+            }
 
             TransitBoardTheme {
                 TransitBoardHome(
+                    activity = this@MainActivity,
                     arrivalRepository = arrivalRepository,
                     searchRepository = searchRepository,
                     savedPairRepository = savedPairRepository,
+                    currentLocationProvider = currentLocationProvider,
                 )
             }
         }
@@ -161,11 +187,135 @@ fun TransitBoardTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun TransitBoardHome(
+    activity: ComponentActivity,
     arrivalRepository: BusArrivalRepository,
     searchRepository: TransitSearchRepository,
     savedPairRepository: SavedTransitPairRepository,
+    currentLocationProvider: CurrentLocationProvider,
 ) {
     val scope = rememberCoroutineScope()
+    val permissionPreferences = remember(activity) {
+        activity.getSharedPreferences(
+            LOCATION_PERMISSION_PREFERENCES,
+            Context.MODE_PRIVATE,
+        )
+    }
+    var locationPermissionRequestCount by remember {
+        mutableIntStateOf(
+            permissionPreferences.getInt(
+                LOCATION_PERMISSION_REQUEST_COUNT_KEY,
+                0,
+            ),
+        )
+    }
+    var permissionState by remember {
+        mutableStateOf(
+            resolveLocationPermissionState(
+                context = activity,
+                activity = activity,
+                permissionRequestCount = locationPermissionRequestCount,
+            ),
+        )
+    }
+    var currentLocation by remember { mutableStateOf<GeoCoordinate?>(null) }
+    var deviceLocationState by remember {
+        mutableStateOf<ArrivalLocationUiState>(ArrivalLocationUiState.Idle)
+    }
+    var locationRefreshCount by remember { mutableIntStateOf(0) }
+    var stopLocationRefreshCount by remember { mutableIntStateOf(0) }
+    var isLocationRefreshing by remember { mutableStateOf(false) }
+    var isBackfillingStopLocations by remember { mutableStateOf(false) }
+    var stopCoordinatesIncomplete by remember { mutableStateOf(false) }
+
+    fun recordLocationPermissionRequest() {
+        locationPermissionRequestCount += 1
+        permissionPreferences.edit()
+            .putInt(LOCATION_PERMISSION_REQUEST_COUNT_KEY, locationPermissionRequestCount)
+            .apply()
+    }
+
+    fun applyPermissionState(nextState: LocationPermissionState) {
+        permissionState = nextState
+        if (nextState == LocationPermissionState.Precise) {
+            locationRefreshCount += 1
+        } else {
+            currentLocation = null
+            isLocationRefreshing = false
+            deviceLocationState = ArrivalLocationUiState.Idle
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        applyPermissionState(
+            resolveLocationPermissionState(
+                context = activity,
+                activity = activity,
+                permissionRequestCount = locationPermissionRequestCount,
+            ),
+        )
+    }
+
+    val locationSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        applyPermissionState(
+            resolveLocationPermissionState(
+                context = activity,
+                activity = activity,
+                permissionRequestCount = locationPermissionRequestCount,
+            ),
+        )
+    }
+
+    fun launchLocationPermissionRequest() {
+        recordLocationPermissionRequest()
+        locationPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+        )
+    }
+
+    fun refreshCurrentLocationIfPermitted() {
+        val nextPermissionState = resolveLocationPermissionState(
+            context = activity,
+            activity = activity,
+            permissionRequestCount = locationPermissionRequestCount,
+        )
+        applyPermissionState(nextPermissionState)
+    }
+
+    fun requestLocationPermissionOrRefresh() {
+        val nextPermissionState = resolveLocationPermissionState(
+            context = activity,
+            activity = activity,
+            permissionRequestCount = locationPermissionRequestCount,
+        )
+        permissionState = nextPermissionState
+        when (nextPermissionState) {
+            LocationPermissionState.Precise -> locationRefreshCount += 1
+            LocationPermissionState.NotRequested,
+            LocationPermissionState.Approximate,
+            LocationPermissionState.Denied,
+            -> launchLocationPermissionRequest()
+
+            LocationPermissionState.ApproximateBlocked,
+            LocationPermissionState.Blocked,
+            -> {
+                currentLocation = null
+                deviceLocationState = ArrivalLocationUiState.PermissionRequired
+                locationSettingsLauncher.launch(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", activity.packageName, null),
+                    ),
+                )
+            }
+        }
+    }
     var searchText by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf(TransitSearchResults.Empty) }
     var searchErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -182,6 +332,192 @@ private fun TransitBoardHome(
         mutableStateOf(emptySet<Long>())
     }
     var arrivalState by remember { mutableStateOf<ArrivalBoardsUiState>(ArrivalBoardsUiState.Idle) }
+
+    LaunchedEffect(Unit) {
+        when (permissionState) {
+            LocationPermissionState.NotRequested -> launchLocationPermissionRequest()
+            LocationPermissionState.Precise -> locationRefreshCount += 1
+            LocationPermissionState.Approximate,
+            LocationPermissionState.ApproximateBlocked,
+            LocationPermissionState.Denied,
+            LocationPermissionState.Blocked,
+            -> Unit
+        }
+    }
+
+    DisposableEffect(
+        activity,
+        permissionState,
+        locationPermissionRequestCount,
+    ) {
+        var isLocationModeReceiverRegistered = false
+        val locationManager = activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        var lastKnownLocationEnabled: Boolean? = null
+
+        fun readLocationEnabled(): Boolean? =
+            runCatching { LocationManagerCompat.isLocationEnabled(locationManager) }.getOrNull()
+
+        val locationModeReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == LocationManager.MODE_CHANGED_ACTION) {
+                    val locationEnabled = readLocationEnabled()
+                    if (
+                        locationEnabled != null &&
+                        locationEnabled == lastKnownLocationEnabled
+                    ) {
+                        return
+                    }
+                    lastKnownLocationEnabled = locationEnabled
+                    refreshCurrentLocationIfPermitted()
+                }
+            }
+        }
+
+        fun registerLocationModeReceiver() {
+            if (isLocationModeReceiverRegistered) {
+                return
+            }
+            lastKnownLocationEnabled = readLocationEnabled()
+            ContextCompat.registerReceiver(
+                activity,
+                locationModeReceiver,
+                IntentFilter(LocationManager.MODE_CHANGED_ACTION),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            isLocationModeReceiverRegistered = true
+        }
+
+        fun unregisterLocationModeReceiver() {
+            if (!isLocationModeReceiverRegistered) {
+                return
+            }
+            activity.unregisterReceiver(locationModeReceiver)
+            isLocationModeReceiverRegistered = false
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    registerLocationModeReceiver()
+                    val nextPermissionState = resolveLocationPermissionState(
+                        context = activity,
+                        activity = activity,
+                        permissionRequestCount = locationPermissionRequestCount,
+                    )
+                    if (nextPermissionState != permissionState) {
+                        applyPermissionState(nextPermissionState)
+                    }
+                }
+
+                Lifecycle.Event.ON_STOP -> unregisterLocationModeReceiver()
+                else -> Unit
+            }
+        }
+        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            registerLocationModeReceiver()
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            unregisterLocationModeReceiver()
+        }
+    }
+
+    LaunchedEffect(locationRefreshCount, permissionState) {
+        if (locationRefreshCount == 0 || permissionState != LocationPermissionState.Precise) {
+            return@LaunchedEffect
+        }
+
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val previousLocation = currentLocation
+            isLocationRefreshing = true
+            deviceLocationState = ArrivalLocationUiState.Loading
+            try {
+                val result = try {
+                    currentLocationProvider.currentLocation(
+                        onProvisionalLocation = { provisionalLocation ->
+                            if (currentLocation != provisionalLocation.coordinate) {
+                                currentLocation = provisionalLocation.coordinate
+                            }
+                        },
+                    )
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (_: Throwable) {
+                    CurrentLocationResult.Unavailable
+                }
+
+                when (result) {
+                    is CurrentLocationResult.Success -> {
+                        if (currentLocation != result.coordinate) {
+                            currentLocation = result.coordinate
+                        }
+                        deviceLocationState = ArrivalLocationUiState.Current
+                    }
+
+                    CurrentLocationResult.LocationDisabled -> {
+                        currentLocation = null
+                        deviceLocationState = ArrivalLocationUiState.LocationDisabled
+                    }
+
+                    CurrentLocationResult.PermissionDenied -> {
+                        currentLocation = null
+                        permissionState = resolveLocationPermissionState(
+                            context = activity,
+                            activity = activity,
+                            permissionRequestCount = locationPermissionRequestCount,
+                        )
+                        deviceLocationState = ArrivalLocationUiState.PermissionRequired
+                    }
+
+                    CurrentLocationResult.Unavailable -> {
+                        currentLocation = previousLocation
+                        deviceLocationState = if (previousLocation == null) {
+                            ArrivalLocationUiState.Failed()
+                        } else {
+                            ArrivalLocationUiState.LastKnown
+                        }
+                    }
+                }
+            } finally {
+                isLocationRefreshing = false
+            }
+        }
+    }
+
+    LaunchedEffect(selectedPairIds, stopLocationRefreshCount) {
+        if (selectedPairs.isEmpty()) {
+            isBackfillingStopLocations = false
+            stopCoordinatesIncomplete = false
+            return@LaunchedEffect
+        }
+        if (selectedPairs.none { pair -> pair.stopLocation == null }) {
+            isBackfillingStopLocations = false
+            stopCoordinatesIncomplete = false
+            return@LaunchedEffect
+        }
+
+        val pairsToResolve = selectedPairs
+        isBackfillingStopLocations = true
+        try {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    backfillMissingStopLocations(
+                        pairs = pairsToResolve,
+                        searchRepository = searchRepository,
+                        savedPairRepository = savedPairRepository,
+                    )
+                }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Throwable) {
+                null
+            }
+            stopCoordinatesIncomplete = result == null || result.unresolvedStopCount > 0
+        } finally {
+            isBackfillingStopLocations = false
+        }
+    }
 
     LaunchedEffect(searchText) {
         val query = searchText
@@ -355,6 +691,7 @@ private fun TransitBoardHome(
                 stop = stop.stop,
                 routeCity = picker.route.city,
                 route = picker.route.route,
+                stopLocation = stop.stopLocation,
             ),
             onSaved = onSaved,
         )
@@ -371,6 +708,7 @@ private fun TransitBoardHome(
                 stop = picker.stop.stop,
                 routeCity = route.city,
                 route = route.route,
+                stopLocation = picker.stop.stopLocation,
             ),
             onSaved = onSaved,
         )
@@ -381,6 +719,79 @@ private fun TransitBoardHome(
             withContext(Dispatchers.IO) {
                 savedPairRepository.deletePair(pair.id)
             }
+        }
+    }
+
+    val locationUiState = when {
+        permissionState == LocationPermissionState.Approximate ->
+            ArrivalLocationUiState.PrecisePermissionRequired
+
+        permissionState == LocationPermissionState.ApproximateBlocked ->
+            ArrivalLocationUiState.PrecisePermissionRequired
+
+        permissionState != LocationPermissionState.Precise ->
+            ArrivalLocationUiState.PermissionRequired
+
+        isLocationRefreshing || isBackfillingStopLocations ->
+            ArrivalLocationUiState.Loading
+
+        stopCoordinatesIncomplete ->
+            ArrivalLocationUiState.StopCoordinatesIncomplete
+
+        else -> deviceLocationState
+    }
+    val isUnifiedRefreshing =
+        arrivalState is ArrivalBoardsUiState.Loading ||
+            isLocationRefreshing ||
+            isBackfillingStopLocations
+
+    fun refreshAll() {
+        refreshCount += 1
+        stopLocationRefreshCount += 1
+        refreshCurrentLocationIfPermitted()
+    }
+
+    fun openAppLocationSettings() {
+        locationSettingsLauncher.launch(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", activity.packageName, null),
+            ),
+        )
+    }
+
+    fun handleLocationAction() {
+        when (locationUiState) {
+            ArrivalLocationUiState.PermissionRequired -> {
+                if (permissionState == LocationPermissionState.Blocked) {
+                    openAppLocationSettings()
+                } else {
+                    requestLocationPermissionOrRefresh()
+                }
+            }
+
+            ArrivalLocationUiState.PrecisePermissionRequired -> {
+                if (permissionState == LocationPermissionState.ApproximateBlocked) {
+                    openAppLocationSettings()
+                } else {
+                    requestLocationPermissionOrRefresh()
+                }
+            }
+
+            ArrivalLocationUiState.LocationDisabled ->
+                locationSettingsLauncher.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+
+            ArrivalLocationUiState.StopCoordinatesIncomplete -> {
+                stopLocationRefreshCount += 1
+                refreshCurrentLocationIfPermitted()
+            }
+
+            is ArrivalLocationUiState.Failed -> refreshCurrentLocationIfPermitted()
+            ArrivalLocationUiState.Idle,
+            ArrivalLocationUiState.Loading,
+            ArrivalLocationUiState.Current,
+            ArrivalLocationUiState.LastKnown,
+            -> Unit
         }
     }
 
@@ -412,7 +823,11 @@ private fun TransitBoardHome(
                 modifier = Modifier.padding(contentPadding),
                 pairs = selectedPairs,
                 arrivalState = arrivalState,
-                onRefresh = { refreshCount += 1 },
+                currentLocation = currentLocation,
+                locationState = locationUiState,
+                isRefreshing = isUnifiedRefreshing,
+                onRefresh = ::refreshAll,
+                onLocationAction = ::handleLocationAction,
                 onReorderRoutes = { reorderedPairs ->
                     scope.launch {
                         withContext(Dispatchers.IO) {
@@ -1399,6 +1814,8 @@ private fun SheetPickerHeader(
 }
 
 private const val SEARCH_DEBOUNCE_MILLIS = 300L
+private const val LOCATION_PERMISSION_PREFERENCES = "location-permission"
+private const val LOCATION_PERMISSION_REQUEST_COUNT_KEY = "request-count"
 
 private enum class TransitHomeTab(val label: String) {
     Arrivals("도착 정보"),
