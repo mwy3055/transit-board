@@ -96,9 +96,11 @@ import com.hsk.transitboard.data.bus.SavedTransitPairRepository
 import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import com.hsk.transitboard.data.bus.SeoulBusStopDataStore
 import com.hsk.transitboard.data.bus.SeoulTransitSearchRepository
+import com.hsk.transitboard.data.bus.StopRouteArrivalPreview
 import com.hsk.transitboard.data.bus.TagoBusStopDataStore
 import com.hsk.transitboard.data.bus.TagoTransitSearchRepository
 import com.hsk.transitboard.data.bus.TransitBoardDatabase
+import com.hsk.transitboard.data.bus.TransitRouteAtStop
 import com.hsk.transitboard.data.bus.TransitRouteCandidate
 import com.hsk.transitboard.data.bus.TransitRouteStopPair
 import com.hsk.transitboard.data.bus.TransitSearchRepository
@@ -322,6 +324,7 @@ private fun TransitBoardHome(
     var isSearching by remember { mutableStateOf(false) }
     var routePicker by remember { mutableStateOf<RouteStopPickerState?>(null) }
     var stopPicker by remember { mutableStateOf<StopRoutePickerState?>(null) }
+    var stopPickerRequestCount by remember { mutableIntStateOf(0) }
     val selectedPairs by savedPairRepository.observePairs().collectAsState(initial = emptyList())
     val selectedPairIds = remember(selectedPairs) {
         selectedPairs.map { it.id }.toSet()
@@ -659,22 +662,32 @@ private fun TransitBoardHome(
     }
 
     fun selectStop(stop: TransitStopCandidate) {
+        stopPickerRequestCount += 1
+        val requestId = stopPickerRequestCount
+        searchErrorMessage = null
+        stopPicker = loadingStopRoutePickerState(
+            requestId = requestId,
+            stop = stop,
+        )
+        routePicker = null
+
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    searchRepository.getRoutesForStop(stop)
+                    searchRepository.getRouteOptionsForStop(stop)
                 }
             }.fold(
-                onSuccess = { routes ->
-                    searchErrorMessage = null
-                    stopPicker = StopRoutePickerState(
-                        stop = stop,
-                        routes = routes,
+                onSuccess = { routeOptions ->
+                    stopPicker = stopPicker.withLoadedRouteOptions(
+                        requestId = requestId,
+                        routeOptions = routeOptions,
                     )
-                    routePicker = null
                 },
-                onFailure = {
-                    searchErrorMessage = it.toDisplayMessage()
+                onFailure = { throwable ->
+                    stopPicker = stopPicker.withRouteLoadFailure(
+                        requestId = requestId,
+                        message = throwable.toDisplayMessage(),
+                    )
                 },
             )
         }
@@ -700,7 +713,6 @@ private fun TransitBoardHome(
     fun addStopRoutePair(
         picker: StopRoutePickerState,
         route: TransitRouteCandidate,
-        onSaved: () -> Unit = {},
     ) {
         addPair(
             TransitRouteStopPair(
@@ -710,7 +722,6 @@ private fun TransitBoardHome(
                 route = route.route,
                 stopLocation = picker.stop.stopLocation,
             ),
-            onSaved = onSaved,
         )
     }
 
@@ -947,7 +958,7 @@ private fun AddPairTabContent(
     onClearRoutePicker: () -> Unit,
     onClearStopPicker: () -> Unit,
     onRouteStopSelected: (RouteStopPickerState, TransitStopCandidate, () -> Unit) -> Unit,
-    onStopRouteSelected: (StopRoutePickerState, TransitRouteCandidate, () -> Unit) -> Unit,
+    onStopRouteSelected: (StopRoutePickerState, TransitRouteCandidate) -> Unit,
     onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1025,8 +1036,9 @@ private fun AddPairTabContent(
             state = picker,
             savedPairs = savedPairs,
             onDismiss = onClearStopPicker,
+            onRetry = { onStopSelected(picker.stop) },
             onRouteSelected = { route ->
-                onStopRouteSelected(picker, route, onClearStopPicker)
+                onStopRouteSelected(picker, route)
             },
             onSavedPairRemove = onSavedPairRemove,
         )
@@ -1215,7 +1227,10 @@ private fun SearchResultSectionHeader(
 }
 
 @Composable
-private fun SearchLoadingIndicator() {
+private fun SearchLoadingIndicator(
+    title: String = "검색 중",
+    body: String = "노선과 정류장을 찾고 있어요.",
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1230,17 +1245,17 @@ private fun SearchLoadingIndicator() {
                 modifier = Modifier
                     .size(32.dp)
                     .semantics {
-                        contentDescription = "검색 중"
+                        contentDescription = title
                     },
             )
             Text(
-                text = "검색 중",
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "노선과 정류장을 찾고 있어요.",
+                text = body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1595,6 +1610,7 @@ private fun StopRoutePickerSheet(
     state: StopRoutePickerState,
     savedPairs: List<SavedTransitRouteStopPair>,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit,
     onRouteSelected: (TransitRouteCandidate) -> Unit,
     onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
@@ -1606,6 +1622,7 @@ private fun StopRoutePickerSheet(
             state = state,
             savedPairs = savedPairs,
             onBack = onDismiss,
+            onRetry = onRetry,
             onRouteSelected = onRouteSelected,
             onSavedPairRemove = onSavedPairRemove,
         )
@@ -1617,6 +1634,7 @@ private fun StopRoutePickerContent(
     state: StopRoutePickerState,
     savedPairs: List<SavedTransitRouteStopPair>,
     onBack: () -> Unit,
+    onRetry: () -> Unit,
     onRouteSelected: (TransitRouteCandidate) -> Unit,
     onSavedPairRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
@@ -1635,53 +1653,79 @@ private fun StopRoutePickerContent(
                 onBack = onBack,
             )
         }
-        item {
-            SearchResultSectionHeader(
-                title = "노선 선택",
-                count = state.routes.size,
-            )
-        }
-        if (state.routes.isEmpty()) {
+        if (state.isLoading) {
             item {
-                SearchStateMessage(
-                    icon = Icons.Filled.DirectionsBus,
-                    title = "노선 결과 없음",
-                    body = "다른 정류장으로 다시 검색해 보세요.",
+                SearchLoadingIndicator(
+                    title = "노선을 불러오는 중",
+                    body = "이 정류장을 지나는 노선을 확인하고 있어요.",
                 )
             }
+        } else if (state.loadErrorMessage != null) {
+            item {
+                SearchErrorBanner(message = state.loadErrorMessage)
+            }
+            item {
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRetry,
+                ) {
+                    Text(text = "다시 시도")
+                }
+            }
         } else {
-            val routeDisplayTexts = routeCandidateDisplayTexts(state.routes)
-            itemsIndexed(state.routes) { index, route ->
-                val candidatePair = TransitRouteStopPair(
-                    stopCity = state.stop.city,
-                    stop = state.stop.stop,
-                    routeCity = route.city,
-                    route = route.route,
+            item {
+                SearchResultSectionHeader(
+                    title = "노선 선택",
+                    count = state.routeOptions.size,
                 )
-                val savedPair = findSavedTransitPair(
-                    savedPairs = savedPairs,
-                    candidate = candidatePair,
+            }
+            if (state.routeOptions.isEmpty()) {
+                item {
+                    SearchStateMessage(
+                        icon = Icons.Filled.DirectionsBus,
+                        title = "노선 결과 없음",
+                        body = "다른 정류장으로 다시 검색해 보세요.",
+                    )
+                }
+            } else {
+                val routeDisplayTexts = routeCandidateDisplayTexts(
+                    state.routeOptions.map(TransitRouteAtStop::route),
                 )
-                val isSaved = savedPair != null
-                val displayText = routeDisplayTexts[index]
-                CandidateListItem(
-                    label = displayText.label,
-                    secondary = displayText.secondary,
-                    action = if (isSaved) "제거" else "추가",
-                    actionIcon = if (isSaved) Icons.Filled.Delete else Icons.Filled.Add,
-                    isRemoveAction = isSaved,
-                    visual = CandidateVisual.Route(
-                        number = routeDisplayNumber(route.route.routeNumber.value),
-                        colors = resolveRouteBadgeColors(route.route),
-                    ),
-                    onClick = {
-                        if (savedPair == null) {
-                            onRouteSelected(route)
-                        } else {
-                            onSavedPairRemove(savedPair)
-                        }
-                    },
-                )
+                itemsIndexed(state.routeOptions) { index, routeOption ->
+                    val route = routeOption.route
+                    val candidatePair = TransitRouteStopPair(
+                        stopCity = state.stop.city,
+                        stop = state.stop.stop,
+                        routeCity = route.city,
+                        route = route.route,
+                    )
+                    val savedPair = findSavedTransitPair(
+                        savedPairs = savedPairs,
+                        candidate = candidatePair,
+                    )
+                    val isSaved = savedPair != null
+                    val displayText = routeDisplayTexts[index].withStopRouteArrivalPreview(
+                        routeOption.arrivalPreview,
+                    )
+                    CandidateListItem(
+                        label = displayText.label,
+                        secondary = displayText.secondary,
+                        action = if (isSaved) "제거" else "추가",
+                        actionIcon = if (isSaved) Icons.Filled.Delete else Icons.Filled.Add,
+                        isRemoveAction = isSaved,
+                        visual = CandidateVisual.Route(
+                            number = routeDisplayNumber(route.route.routeNumber.value),
+                            colors = resolveRouteBadgeColors(route.route),
+                        ),
+                        onClick = {
+                            if (savedPair == null) {
+                                onRouteSelected(route)
+                            } else {
+                                onSavedPairRemove(savedPair)
+                            }
+                        },
+                    )
+                }
             }
         }
         item {
@@ -1836,7 +1880,61 @@ private data class RouteStopPickerState(
     val stops: List<TransitStopCandidate>,
 )
 
-private data class StopRoutePickerState(
+internal data class StopRoutePickerState(
+    val requestId: Int,
     val stop: TransitStopCandidate,
-    val routes: List<TransitRouteCandidate>,
+    val routeOptions: List<TransitRouteAtStop>,
+    val isLoading: Boolean,
+    val loadErrorMessage: String?,
 )
+
+internal fun loadingStopRoutePickerState(
+    requestId: Int,
+    stop: TransitStopCandidate,
+): StopRoutePickerState =
+    StopRoutePickerState(
+        requestId = requestId,
+        stop = stop,
+        routeOptions = emptyList(),
+        isLoading = true,
+        loadErrorMessage = null,
+    )
+
+internal fun StopRoutePickerState?.withLoadedRouteOptions(
+    requestId: Int,
+    routeOptions: List<TransitRouteAtStop>,
+): StopRoutePickerState? =
+    if (this?.requestId == requestId) {
+        copy(
+            routeOptions = routeOptions,
+            isLoading = false,
+            loadErrorMessage = null,
+        )
+    } else {
+        this
+    }
+
+internal fun StopRoutePickerState?.withRouteLoadFailure(
+    requestId: Int,
+    message: String,
+): StopRoutePickerState? =
+    if (this?.requestId == requestId) {
+        copy(
+            routeOptions = emptyList(),
+            isLoading = false,
+            loadErrorMessage = message,
+        )
+    } else {
+        this
+    }
+
+internal fun StopRouteArrivalPreview?.toStopRoutePickerArrivalText(): String {
+    return this?.primaryMessage?.trim()?.takeIf(String::isNotBlank)
+        ?: this?.secondaryMessage?.trim()?.takeIf(String::isNotBlank)
+        ?: "도착 정보 없음"
+}
+
+internal fun RouteCandidateDisplayText.withStopRouteArrivalPreview(
+    arrivalPreview: StopRouteArrivalPreview?,
+): RouteCandidateDisplayText =
+    copy(secondary = arrivalPreview.toStopRoutePickerArrivalText())
