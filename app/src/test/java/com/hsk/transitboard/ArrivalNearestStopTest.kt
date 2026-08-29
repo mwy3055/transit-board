@@ -11,8 +11,6 @@ import com.hsk.transitboard.data.bus.TransitRouteRef
 import com.hsk.transitboard.data.bus.TransitStopRef
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -70,14 +68,14 @@ class ArrivalNearestStopTest {
             currentLocation = origin,
         )
 
-        assertNotNull(withinBoundary.nearestStop)
-        assertNotNull(atBoundary.nearestStop)
-        assertEquals(1_000.0, atBoundary.nearestStop!!.distanceMeters, 1e-6)
-        assertNull(outsideBoundary.nearestStop)
+        assertEquals(1, withinBoundary.nearbyStops.size)
+        assertEquals(1, atBoundary.nearbyStops.size)
+        assertEquals(1_000.0, atBoundary.nearbyStops.single().distanceMeters, 1e-6)
+        assertTrue(outsideBoundary.nearbyStops.isEmpty())
     }
 
     @Test
-    fun `nearest stop is temporarily promoted without changing other stop or route order`() {
+    fun `up to two nearby stops are promoted by distance without changing other stop or route order`() {
         val origin = GeoCoordinate(latitude = 0.0, longitude = 0.0)
         val pairs = listOf(
             savedPair(1L, "A", 0, coordinateMetersEastOfOrigin(700.0)),
@@ -92,10 +90,15 @@ class ArrivalNearestStopTest {
             currentLocation = origin,
         )
 
-        assertEquals(listOf("B", "A", "C"), result.groups.map { it.stop.displayId })
+        assertEquals(listOf("B", "C", "A"), result.groups.map { it.stop.displayId })
         assertEquals(listOf(3L, 4L), result.groups.first().pairs.map { it.id })
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), pairs.map { it.id })
-        assertEquals(result.groups.first().identity, result.nearestStop?.identity)
+        assertEquals(
+            result.groups.take(2).map { it.identity },
+            result.nearbyStops.map { it.identity },
+        )
+        assertEquals(100.0, result.nearbyStops[0].distanceMeters, 1e-6)
+        assertEquals(500.0, result.nearbyStops[1].distanceMeters, 1e-6)
     }
 
     @Test
@@ -116,7 +119,7 @@ class ArrivalNearestStopTest {
         )
 
         assertEquals(listOf("B", "A", "C"), provisional.groups.map { it.stop.displayId })
-        assertEquals(listOf("C", "A", "B"), final.groups.map { it.stop.displayId })
+        assertEquals(listOf("C", "B", "A"), final.groups.map { it.stop.displayId })
         assertEquals(listOf(1L, 2L, 3L), pairs.map { it.id })
     }
 
@@ -133,7 +136,7 @@ class ArrivalNearestStopTest {
             currentLocation = GeoCoordinate(latitude = 0.0, longitude = 0.0),
         )
 
-        assertNull(result.nearestStop)
+        assertTrue(result.nearbyStops.isEmpty())
         assertEquals(listOf("A", "B", "C"), result.groups.map { it.stop.displayId })
     }
 
@@ -149,7 +152,7 @@ class ArrivalNearestStopTest {
             currentLocation = GeoCoordinate(latitude = 0.0, longitude = 0.0),
         )
 
-        assertNotNull(result.nearestStop)
+        assertEquals(1, result.nearbyStops.size)
         assertEquals(listOf(1L, 2L), result.groups.single().pairs.map { it.id })
     }
 
@@ -249,7 +252,10 @@ class ArrivalNearestStopTest {
         )
 
         assertEquals("WEST", result.groups.first().stop.displayId)
-        assertEquals(result.groups.first().identity, result.nearestStop?.identity)
+        assertEquals(
+            result.groups.map { it.identity },
+            result.nearbyStops.map { it.identity },
+        )
     }
 
     @Test
@@ -264,13 +270,14 @@ class ArrivalNearestStopTest {
             currentLocation = null,
         )
 
-        assertNull(result.nearestStop)
+        assertTrue(result.nearbyStops.isEmpty())
         assertEquals(listOf("A", "B"), result.groups.map { it.stop.displayId })
     }
 
     @Test
-    fun `nearest label and last known status use accessible Korean wording`() {
-        assertEquals("가장 가까움 · 약 1000 m", nearestStopLabel(999.6))
+    fun `nearby labels and last known status use accessible Korean wording`() {
+        assertEquals("가장 가까움 · 약 1000 m", nearbyStopLabel(rank = 1, distanceMeters = 999.6))
+        assertEquals("두 번째로 가까움 · 약 500 m", nearbyStopLabel(rank = 2, distanceMeters = 500.4))
         assertTrue(
             ArrivalLocationUiState.LastKnown
                 .statusTextOrNull()

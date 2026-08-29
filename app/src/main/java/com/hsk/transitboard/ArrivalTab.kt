@@ -149,7 +149,7 @@ fun ArrivalTabContent(
             } else {
                 StopArrivalCardsContent(
                     stopGroups = stopGroups,
-                    nearestStop = locationAwareGroups.nearestStop,
+                    nearbyStops = locationAwareGroups.nearbyStops,
                     arrivalState = arrivalState,
                     onReorderRoutes = onReorderRoutes,
                     onRemove = onRemove,
@@ -294,7 +294,7 @@ private fun ArrivalEmptyState() {
 @Composable
 private fun StopArrivalCardsContent(
     stopGroups: List<SavedStopGroup>,
-    nearestStop: NearestSavedStop?,
+    nearbyStops: List<NearbySavedStop>,
     arrivalState: ArrivalBoardsUiState,
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
@@ -322,9 +322,7 @@ private fun StopArrivalCardsContent(
             key(group.identity.stopKey) {
                 StopArrivalCard(
                     group = group,
-                    nearestDistanceMeters = nearestStop
-                        ?.takeIf { it.identity == group.identity }
-                        ?.distanceMeters,
+                    nearbyLabel = nearbyLabelsByIdentity[group.identity],
                     board = boardsByStop[group.identity],
                     expanded = expanded,
                     showMissingArrivals = arrivalState is ArrivalBoardsUiState.Loaded,
@@ -346,7 +344,7 @@ private fun StopArrivalCardsContent(
 @Composable
 private fun StopArrivalCard(
     group: SavedStopGroup,
-    nearestDistanceMeters: Double?,
+    nearbyLabel: String?,
     board: BusArrivalBoard?,
     expanded: Boolean,
     showMissingArrivals: Boolean,
@@ -354,23 +352,22 @@ private fun StopArrivalCard(
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
     onRemove: (SavedTransitRouteStopPair) -> Unit,
 ) {
-    val nearestLabel = nearestDistanceMeters?.let(::nearestStopLabel)
-    val cardModifier = if (nearestLabel == null) {
+    val cardModifier = if (nearbyLabel == null) {
         Modifier.fillMaxWidth()
     } else {
         Modifier
             .fillMaxWidth()
             .semantics {
-                stateDescription = nearestLabel
+                stateDescription = nearbyLabel
             }
     }
     ElevatedCard(
         modifier = cardModifier,
         shape = RoundedCornerShape(8.dp),
-        colors = if (nearestLabel == null) {
+        colors = if (nearbyLabel == null) {
             CardDefaults.elevatedCardColors()
         } else {
-            CardDefaults.elevatedCardColors(containerColor = NearestStopContainerColor)
+            CardDefaults.elevatedCardColors(containerColor = NearbyStopContainerColor)
         },
     ) {
         Column(
@@ -378,7 +375,7 @@ private fun StopArrivalCard(
         ) {
             StopArrivalCardHeader(
                 group = group,
-                nearestLabel = nearestLabel,
+                nearbyLabel = nearbyLabel,
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
             )
@@ -413,7 +410,7 @@ private fun StopArrivalCard(
 @Composable
 private fun StopArrivalCardHeader(
     group: SavedStopGroup,
-    nearestLabel: String?,
+    nearbyLabel: String?,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
@@ -426,8 +423,8 @@ private fun StopArrivalCardHeader(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            if (nearestLabel != null) {
-                NearestStopBadge(label = nearestLabel)
+            if (nearbyLabel != null) {
+                NearbyStopBadge(label = nearbyLabel)
             }
             Text(
                 text = group.stop.displayName ?: group.stop.displayId,
@@ -442,6 +439,14 @@ private fun StopArrivalCardHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+    val nearbyLabelsByIdentity = nearbyStops
+        .mapIndexed { index, nearbyStop ->
+            nearbyStop.identity to nearbyStopLabel(
+                rank = index + 1,
+                distanceMeters = nearbyStop.distanceMeters,
+            )
+        }
+        .toMap()
             )
         }
 
@@ -463,10 +468,10 @@ private fun StopArrivalCardHeader(
 }
 
 @Composable
-private fun NearestStopBadge(label: String) {
+private fun NearbyStopBadge(label: String) {
     Surface(
-        color = NearestStopAccentColor.copy(alpha = 0.12f),
-        contentColor = NearestStopAccentColor,
+        color = NearbyStopAccentColor.copy(alpha = 0.12f),
+        contentColor = NearbyStopAccentColor,
         shape = RoundedCornerShape(999.dp),
     ) {
         Row(
@@ -1181,14 +1186,14 @@ internal data class SavedStopGroup(
     val identity: SavedStopIdentity,
 )
 
-internal data class NearestSavedStop(
+internal data class NearbySavedStop(
     val identity: SavedStopIdentity,
     val distanceMeters: Double,
 )
 
 internal data class LocationAwareStopGroups(
     val groups: List<SavedStopGroup>,
-    val nearestStop: NearestSavedStop?,
+    val nearbyStops: List<NearbySavedStop>,
 )
 
 private val SavedStopGroup.expansionKey: String
@@ -1217,25 +1222,29 @@ internal fun List<SavedTransitRouteStopPair>.toSavedStopGroups(): List<SavedStop
 internal fun buildLocationAwareStopGroups(
     pairs: List<SavedTransitRouteStopPair>,
     currentLocation: GeoCoordinate?,
-    maxDistanceMeters: Double = NEAREST_STOP_MAX_DISTANCE_METERS,
+    maxDistanceMeters: Double = NEARBY_STOP_MAX_DISTANCE_METERS,
+    maxNearbyStopCount: Int = NEARBY_STOP_MAX_COUNT,
 ): LocationAwareStopGroups {
     require(maxDistanceMeters >= 0.0) { "maxDistanceMeters must not be negative." }
 
     val groups = pairs.toSavedStopGroups()
     if (groups.isEmpty() || currentLocation == null) {
-        return LocationAwareStopGroups(groups = groups, nearestStop = null)
+        return LocationAwareStopGroups(groups = groups, nearbyStops = emptyList())
     }
 
     val locatedGroups = groups.map { group ->
         group to group.pairs.firstNotNullOfOrNull { it.stopLocation }
     }
     if (locatedGroups.any { (_, location) -> location == null }) {
-        return LocationAwareStopGroups(groups = groups, nearestStop = null)
+        return LocationAwareStopGroups(groups = groups, nearbyStops = emptyList())
     }
 
-    val nearestStop = locatedGroups
+    val persistedIndexByIdentity = groups
+        .mapIndexed { index, group -> group.identity to index }
+        .toMap()
+    val nearbyStops = locatedGroups
         .map { (group, location) ->
-            NearestSavedStop(
+            NearbySavedStop(
                 identity = group.identity,
                 distanceMeters = haversineDistanceMeters(
                     first = currentLocation,
@@ -1243,28 +1252,33 @@ internal fun buildLocationAwareStopGroups(
                 ),
             )
         }
-        .minByOrNull { it.distanceMeters }
-        ?.takeIf {
+        .filter {
             it.distanceMeters <= maxDistanceMeters + DISTANCE_COMPARISON_EPSILON_METERS
         }
-        ?: return LocationAwareStopGroups(groups = groups, nearestStop = null)
+        .sortedWith(
+            compareBy<NearbySavedStop> { it.distanceMeters }
+                .thenBy { persistedIndexByIdentity.getValue(it.identity) },
+        )
+        .take(maxNearbyStopCount)
+    if (nearbyStops.isEmpty()) {
+        return LocationAwareStopGroups(groups = groups, nearbyStops = emptyList())
+    }
 
-    val nearestGroupIndex = groups.indexOfFirst { it.identity == nearestStop.identity }
-    val promotedGroups = if (nearestGroupIndex <= 0) {
-        groups
-    } else {
-        buildList(groups.size) {
-            add(groups[nearestGroupIndex])
-            groups.forEachIndexed { index, group ->
-                if (index != nearestGroupIndex) {
-                    add(group)
-                }
+    val groupsByIdentity = groups.associateBy { it.identity }
+    val nearbyIdentities = nearbyStops.mapTo(mutableSetOf()) { it.identity }
+    val promotedGroups = buildList(groups.size) {
+        nearbyStops.forEach { nearbyStop ->
+            add(groupsByIdentity.getValue(nearbyStop.identity))
+        }
+        groups.forEach { group ->
+            if (group.identity !in nearbyIdentities) {
+                add(group)
             }
         }
     }
     return LocationAwareStopGroups(
         groups = promotedGroups,
-        nearestStop = nearestStop,
+        nearbyStops = nearbyStops,
     )
 }
 
@@ -1294,8 +1308,18 @@ internal fun haversineDistanceMeters(
     return EARTH_RADIUS_METERS * centralAngle
 }
 
-internal fun nearestStopLabel(distanceMeters: Double): String =
-    "가장 가까움 · 약 ${distanceMeters.coerceAtLeast(0.0).roundToInt()} m"
+internal fun nearbyStopLabel(
+    rank: Int,
+    distanceMeters: Double,
+): String {
+    require(rank >= 1) { "rank must be at least 1." }
+    val proximityLabel = when (rank) {
+        1 -> "가장 가까움"
+        2 -> "두 번째로 가까움"
+        else -> "${rank}번째로 가까움"
+    }
+    return "$proximityLabel · 약 ${distanceMeters.coerceAtLeast(0.0).roundToInt()} m"
+}
 
 private fun List<SavedTransitRouteStopPair>.moveItem(
     fromIndex: Int,
@@ -1388,13 +1412,15 @@ internal fun normalizeRouteDragTopOffsets(
         .toMap()
 }
 
-private val NearestStopContainerColor = Color(0xFFE3F2FD)
-private val NearestStopAccentColor = Color(0xFF1565C0)
+private val NearbyStopContainerColor = Color(0xFFE3F2FD)
+private val NearbyStopAccentColor = Color(0xFF1565C0)
 
 private const val EARTH_RADIUS_METERS = 6_371_000.0
 private const val DISTANCE_COMPARISON_EPSILON_METERS = 1e-6
-internal const val NEAREST_STOP_MAX_DISTANCE_METERS = 1_000.0
+internal const val NEARBY_STOP_MAX_DISTANCE_METERS = 1_000.0
+internal const val NEARBY_STOP_MAX_COUNT = 2
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
+    require(maxNearbyStopCount >= 0) { "maxNearbyStopCount must not be negative." }
 
 @Preview(showBackground = true)
 @Composable
