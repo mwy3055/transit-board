@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -30,10 +31,11 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -52,16 +55,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -105,6 +115,7 @@ fun ArrivalTabContent(
     isRefreshing: Boolean =
         arrivalState is ArrivalBoardsUiState.Loading ||
             locationState is ArrivalLocationUiState.Loading,
+    autoRefreshRemainingMillis: Long = ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS,
     onLocationAction: (() -> Unit)? = null,
 ) {
     val locationAwareGroups = remember(pairs, currentLocation) {
@@ -127,32 +138,50 @@ fun ArrivalTabContent(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        Box(
+            modifier = Modifier.fillMaxSize(),
         ) {
-            ArrivalHeader(
-                stopCount = stopGroups.size,
-                routeCount = pairs.size,
-                arrivalState = arrivalState,
-                locationState = locationState,
-                canRefresh = canRefresh,
-                onRefresh = onRefresh,
-                onLocationAction = onLocationAction,
-            )
-
-            if (stopGroups.isEmpty()) {
-                ArrivalEmptyState()
-            } else {
-                StopArrivalCardsContent(
-                    stopGroups = stopGroups,
-                    nearbyStops = locationAwareGroups.nearbyStops,
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = 20.dp,
+                        top = 18.dp,
+                        end = 20.dp,
+                        bottom = 96.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ArrivalHeader(
+                    stopCount = stopGroups.size,
+                    routeCount = pairs.size,
                     arrivalState = arrivalState,
-                    onReorderRoutes = onReorderRoutes,
-                    onRemove = onRemove,
+                    locationState = locationState,
+                    onLocationAction = onLocationAction,
+                )
+
+                if (stopGroups.isEmpty()) {
+                    ArrivalEmptyState()
+                } else {
+                    StopArrivalCardsContent(
+                        stopGroups = stopGroups,
+                        nearbyStops = locationAwareGroups.nearbyStops,
+                        arrivalState = arrivalState,
+                        onReorderRoutes = onReorderRoutes,
+                        onRemove = onRemove,
+                    )
+                }
+            }
+
+            if (pairs.isNotEmpty()) {
+                ArrivalRefreshFab(
+                    remainingMillis = autoRefreshRemainingMillis,
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(20.dp),
                 )
             }
         }
@@ -165,41 +194,24 @@ private fun ArrivalHeader(
     routeCount: Int,
     arrivalState: ArrivalBoardsUiState,
     locationState: ArrivalLocationUiState,
-    canRefresh: Boolean,
-    onRefresh: () -> Unit,
     onLocationAction: (() -> Unit)?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = "도착 정보",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = arrivalState.statusText(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = arrivalState.statusColor(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(
-                enabled = canRefresh,
-                onClick = onRefresh,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "도착 정보와 현재 위치 새로고침",
-                )
-            }
+            Text(
+                text = "도착 정보",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = arrivalState.statusText(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = arrivalState.statusColor(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         LocationStatusRow(
@@ -260,6 +272,126 @@ private fun SummaryChip(text: String) {
 }
 
 @Composable
+private fun ArrivalRefreshFab(
+    remainingMillis: Long,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val countdown = arrivalRefreshCountdownUiState(remainingMillis)
+    val refreshStateDescription = if (isRefreshing) {
+        "새로고침 중"
+    } else {
+        "${countdown.secondsRemaining}초 후 자동 새로고침"
+    }
+
+    FloatingActionButton(
+        onClick = {
+            if (!isRefreshing) {
+                onRefresh()
+            }
+        },
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = "도착 정보와 현재 위치 새로고침"
+            stateDescription = refreshStateDescription
+            if (isRefreshing) {
+                disabled()
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Box(
+            modifier = Modifier.size(56.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isRefreshing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(32.dp),
+                    color = PullToRefreshDefaults.indicatorColor,
+                    strokeWidth = 3.dp,
+                )
+            } else {
+                RoundedSquareCountdownIndicator(
+                    progress = countdown.progress,
+                    modifier = Modifier.size(44.dp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
+                    strokeWidth = 3.dp,
+                    cornerRadius = 10.dp,
+                )
+                Text(
+                    text = countdown.secondsRemaining.toString(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoundedSquareCountdownIndicator(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    color: Color,
+    trackColor: Color,
+    strokeWidth: Dp,
+    cornerRadius: Dp,
+) {
+    val pathRange = arrivalRefreshCountdownPathRange(progress)
+    Canvas(modifier = modifier) {
+        val strokeWidthPx = strokeWidth.toPx()
+        val halfStrokeWidth = strokeWidthPx / 2f
+        val left = halfStrokeWidth
+        val top = halfStrokeWidth
+        val right = (size.width - halfStrokeWidth).coerceAtLeast(left)
+        val bottom = (size.height - halfStrokeWidth).coerceAtLeast(top)
+        val radius = cornerRadius
+            .toPx()
+            .coerceIn(0f, minOf(right - left, bottom - top) / 2f)
+        val centerX = (left + right) / 2f
+        val outline = Path().apply {
+            moveTo(centerX, top)
+            lineTo(right - radius, top)
+            quadraticTo(right, top, right, top + radius)
+            lineTo(right, bottom - radius)
+            quadraticTo(right, bottom, right - radius, bottom)
+            lineTo(left + radius, bottom)
+            quadraticTo(left, bottom, left, bottom - radius)
+            lineTo(left, top + radius)
+            quadraticTo(left, top, left + radius, top)
+            lineTo(centerX, top)
+            close()
+        }
+        val stroke = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
+
+        drawPath(
+            path = outline,
+            color = trackColor,
+            style = stroke,
+        )
+        if (pathRange.endFraction > pathRange.startFraction) {
+            val pathMeasure = PathMeasure().apply {
+                setPath(outline, forceClosed = false)
+            }
+            val remainingPath = Path()
+            pathMeasure.getSegment(
+                startDistance = pathMeasure.length * pathRange.startFraction,
+                stopDistance = pathMeasure.length * pathRange.endFraction,
+                destination = remainingPath,
+                startWithMoveTo = true,
+            )
+            drawPath(
+                path = remainingPath,
+                color = color,
+                style = stroke,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ArrivalEmptyState() {
     Box(
         modifier = Modifier
@@ -310,6 +442,14 @@ private fun StopArrivalCardsContent(
 
         else -> emptyMap()
     }
+    val nearbyLabelsByIdentity = nearbyStops
+        .mapIndexed { index, nearbyStop ->
+            nearbyStop.identity to nearbyStopLabel(
+                rank = index + 1,
+                distanceMeters = nearbyStop.distanceMeters,
+            )
+        }
+        .toMap()
 
     var collapsedStopKeys by rememberSaveable {
         mutableStateOf(emptyList<String>())
@@ -439,14 +579,6 @@ private fun StopArrivalCardHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-    val nearbyLabelsByIdentity = nearbyStops
-        .mapIndexed { index, nearbyStop ->
-            nearbyStop.identity to nearbyStopLabel(
-                rank = index + 1,
-                distanceMeters = nearbyStop.distanceMeters,
-            )
-        }
-        .toMap()
             )
         }
 
@@ -1196,6 +1328,49 @@ internal data class LocationAwareStopGroups(
     val nearbyStops: List<NearbySavedStop>,
 )
 
+internal data class ArrivalRefreshCountdownUiState(
+    val secondsRemaining: Int,
+    val progress: Float,
+)
+
+internal data class ArrivalRefreshCountdownPathRange(
+    val startFraction: Float,
+    val endFraction: Float,
+)
+
+internal fun arrivalRefreshCountdownPathRange(
+    progress: Float,
+): ArrivalRefreshCountdownPathRange {
+    val boundedProgress = progress.coerceIn(0f, 1f)
+    return ArrivalRefreshCountdownPathRange(
+        startFraction = 1f - boundedProgress,
+        endFraction = 1f,
+    )
+}
+
+internal fun arrivalRefreshCountdownUiState(
+    remainingMillis: Long,
+    intervalMillis: Long = ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS,
+): ArrivalRefreshCountdownUiState {
+    require(intervalMillis > 0L) { "intervalMillis must be positive." }
+    val boundedRemainingMillis = remainingMillis.coerceIn(0L, intervalMillis)
+    val wholeSeconds = boundedRemainingMillis / MILLIS_PER_SECOND
+    val hasPartialSecond = boundedRemainingMillis % MILLIS_PER_SECOND != 0L
+    return ArrivalRefreshCountdownUiState(
+        secondsRemaining = (wholeSeconds + if (hasPartialSecond) 1L else 0L).toInt(),
+        progress = boundedRemainingMillis.toFloat() / intervalMillis.toFloat(),
+    )
+}
+
+internal fun shouldRequestArrivalAutoRefresh(
+    hasSavedPairs: Boolean,
+    isRefreshing: Boolean,
+    remainingMillis: Long,
+): Boolean =
+    hasSavedPairs &&
+        !isRefreshing &&
+        remainingMillis <= 0L
+
 private val SavedStopGroup.expansionKey: String
     get() = identity.serialized
 
@@ -1226,6 +1401,7 @@ internal fun buildLocationAwareStopGroups(
     maxNearbyStopCount: Int = NEARBY_STOP_MAX_COUNT,
 ): LocationAwareStopGroups {
     require(maxDistanceMeters >= 0.0) { "maxDistanceMeters must not be negative." }
+    require(maxNearbyStopCount >= 0) { "maxNearbyStopCount must not be negative." }
 
     val groups = pairs.toSavedStopGroups()
     if (groups.isEmpty() || currentLocation == null) {
@@ -1417,10 +1593,12 @@ private val NearbyStopAccentColor = Color(0xFF1565C0)
 
 private const val EARTH_RADIUS_METERS = 6_371_000.0
 private const val DISTANCE_COMPARISON_EPSILON_METERS = 1e-6
+private const val MILLIS_PER_SECOND = 1_000L
 internal const val NEARBY_STOP_MAX_DISTANCE_METERS = 1_000.0
 internal const val NEARBY_STOP_MAX_COUNT = 2
+internal const val ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS = 15_000L
+internal const val ARRIVAL_AUTO_REFRESH_TIMER_TICK_MILLIS = 100L
 private const val SEOUL_AUTH_FAILURE_CODE = "7"
-    require(maxNearbyStopCount >= 0) { "maxNearbyStopCount must not be negative." }
 
 @Preview(showBackground = true)
 @Composable

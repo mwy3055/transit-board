@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,9 +64,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -335,6 +338,14 @@ private fun TransitBoardHome(
         mutableStateOf(emptySet<Long>())
     }
     var arrivalState by remember { mutableStateOf<ArrivalBoardsUiState>(ArrivalBoardsUiState.Idle) }
+    var autoRefreshDeadlineElapsedRealtime by remember {
+        mutableLongStateOf(
+            SystemClock.elapsedRealtime() + ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS,
+        )
+    }
+    var autoRefreshRemainingMillis by remember {
+        mutableLongStateOf(ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS)
+    }
 
     LaunchedEffect(Unit) {
         when (permissionState) {
@@ -756,10 +767,75 @@ private fun TransitBoardHome(
             isLocationRefreshing ||
             isBackfillingStopLocations
 
+    fun resetArrivalAutoRefreshTimer() {
+        autoRefreshRemainingMillis = ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS
+        autoRefreshDeadlineElapsedRealtime =
+            SystemClock.elapsedRealtime() + ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS
+    }
+
     fun refreshAll() {
+        if (selectedPairs.isEmpty() || isUnifiedRefreshing) {
+            return
+        }
+        resetArrivalAutoRefreshTimer()
         refreshCount += 1
         stopLocationRefreshCount += 1
         refreshCurrentLocationIfPermitted()
+    }
+
+    val latestHasSavedPairs by rememberUpdatedState(selectedPairs.isNotEmpty())
+    val latestIsUnifiedRefreshing by rememberUpdatedState(isUnifiedRefreshing)
+    val latestRefreshAll by rememberUpdatedState(newValue = { refreshAll() })
+
+    LaunchedEffect(activity) {
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            resetArrivalAutoRefreshTimer()
+            val refreshRequestedOnResume =
+                latestHasSavedPairs && !latestIsUnifiedRefreshing
+            if (refreshRequestedOnResume) {
+                latestRefreshAll()
+            }
+            var timerPaused =
+                refreshRequestedOnResume ||
+                    !latestHasSavedPairs ||
+                    latestIsUnifiedRefreshing
+
+            while (true) {
+                val hasSavedPairs = latestHasSavedPairs
+                val isRefreshing = latestIsUnifiedRefreshing
+                when {
+                    !hasSavedPairs || isRefreshing -> {
+                        if (!timerPaused) {
+                            resetArrivalAutoRefreshTimer()
+                        }
+                        timerPaused = true
+                    }
+
+                    else -> {
+                        if (timerPaused) {
+                            resetArrivalAutoRefreshTimer()
+                            timerPaused = false
+                        }
+                        val remainingMillis = (
+                            autoRefreshDeadlineElapsedRealtime -
+                                SystemClock.elapsedRealtime()
+                            ).coerceAtLeast(0L)
+                        autoRefreshRemainingMillis = remainingMillis
+                        if (
+                            shouldRequestArrivalAutoRefresh(
+                                hasSavedPairs = hasSavedPairs,
+                                isRefreshing = isRefreshing,
+                                remainingMillis = remainingMillis,
+                            )
+                        ) {
+                            latestRefreshAll()
+                            timerPaused = true
+                        }
+                    }
+                }
+                delay(ARRIVAL_AUTO_REFRESH_TIMER_TICK_MILLIS)
+            }
+        }
     }
 
     fun openAppLocationSettings() {
@@ -837,6 +913,7 @@ private fun TransitBoardHome(
                 currentLocation = currentLocation,
                 locationState = locationUiState,
                 isRefreshing = isUnifiedRefreshing,
+                autoRefreshRemainingMillis = autoRefreshRemainingMillis,
                 onRefresh = ::refreshAll,
                 onLocationAction = ::handleLocationAction,
                 onReorderRoutes = { reorderedPairs ->
