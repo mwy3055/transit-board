@@ -139,6 +139,98 @@ class ArrivalLoadPolicyTest {
         assertInstanceOf(BusRouteArrival.Loaded::class.java, boards.single().arrivals.single())
     }
 
+    @Test
+    fun `refresh keeps previous arrivals until each route responds`() {
+        val stop = stop("09168")
+        val route104 = route("104")
+        val route273 = route("273")
+        val old104 = loadedArrival(stop, route104)
+        val old273 = loadedArrival(stop, route273)
+        val previousBoards = listOf(
+            BusArrivalBoard(city = seoul, stop = stop, arrivals = listOf(old104, old273)),
+        )
+        val pairs = listOf(
+            savedPair(1L, stop, route104, 0),
+            savedPair(2L, stop, route273, 1),
+        )
+
+        val refreshingBoards = pairs.toInitialArrivalBoards(previousBoards)
+
+        assertEquals(listOf(old104, old273), refreshingBoards.single().arrivals)
+        val updated104 = old104.copy(
+            positions = old104.positions.copy(
+                fetchedAtMillis = old104.positions.fetchedAtMillis + 15_000L,
+                vehicles = emptyList(),
+            ),
+        )
+        val partiallyUpdatedBoards = refreshingBoards.withRouteArrivalBoard(
+            BusArrivalBoard(city = seoul, stop = stop, arrivals = listOf(updated104)),
+        )
+        assertEquals(listOf(updated104, old273), partiallyUpdatedBoards.single().arrivals)
+        assertEquals(listOf(old104, old273), previousBoards.single().arrivals)
+    }
+
+    @Test
+    fun `refresh carries only selected stops and routes while new routes wait`() {
+        val selectedStop = stop("09168")
+        val removedStop = stop("09169")
+        val route104 = route("104")
+        val removedRoute = route("273")
+        val newRoute = route("109")
+        val retainedArrival = loadedArrival(selectedStop, route104)
+        val previousBoards = listOf(
+            BusArrivalBoard(
+                city = seoul,
+                stop = selectedStop,
+                arrivals = listOf(retainedArrival, loadedArrival(selectedStop, removedRoute)),
+            ),
+            BusArrivalBoard(
+                city = seoul,
+                stop = removedStop,
+                arrivals = listOf(loadedArrival(removedStop, route104)),
+            ),
+        )
+
+        val boards = listOf(
+            savedPair(1L, selectedStop, route104, 0),
+            savedPair(3L, selectedStop, newRoute, 1),
+        ).toInitialArrivalBoards(previousBoards)
+
+        assertEquals(selectedStop, boards.single().stop)
+        assertEquals(listOf(retainedArrival), boards.single().arrivals)
+        assertTrue(emptyList<SavedTransitRouteStopPair>().toInitialArrivalBoards(previousBoards).isEmpty())
+    }
+
+    @Test
+    fun `refresh preserves a known empty arrival result`() {
+        val stop = stop("09168")
+        val route = route("104")
+        val loaded = loadedArrival(stop, route)
+        val emptyArrival = loaded.copy(positions = loaded.positions.copy(vehicles = emptyList()))
+        val previousBoards = listOf(
+            BusArrivalBoard(city = seoul, stop = stop, arrivals = listOf(emptyArrival)),
+        )
+
+        val boards = listOf(savedPair(1L, stop, route, 0)).toInitialArrivalBoards(previousBoards)
+
+        assertEquals(listOf(emptyArrival), boards.single().arrivals)
+    }
+
+    @Test
+    fun `refresh retains arrivals when the same stop display name changes`() {
+        val oldStop = stop("09168")
+        val renamedStop = oldStop.copy(displayName = "Updated stop name")
+        val route = route("104")
+        val previousArrival = loadedArrival(oldStop, route)
+
+        val boards = listOf(savedPair(1L, renamedStop, route, 0)).toInitialArrivalBoards(
+            listOf(BusArrivalBoard(city = seoul, stop = oldStop, arrivals = listOf(previousArrival))),
+        )
+
+        assertEquals(renamedStop, boards.single().stop)
+        assertEquals(listOf(previousArrival), boards.single().arrivals)
+    }
+
     private fun savedPair(
         id: Long,
         stop: TransitStopRef,

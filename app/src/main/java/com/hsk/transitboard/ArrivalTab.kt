@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -126,9 +128,23 @@ fun ArrivalTabContent(
     }
     val stopGroups = locationAwareGroups.groups
     val canRefresh = pairs.isNotEmpty() && !isRefreshing
+    val pullToRefreshState = rememberPullToRefreshState()
+    val showingPreviousArrivals =
+        (arrivalState as? ArrivalBoardsUiState.Loading)?.hasPreviousArrivals == true
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
+        state = pullToRefreshState,
+        indicator = {
+            // Keep the header and arrivals unobstructed during a background refresh.
+            if (!isRefreshing || !showingPreviousArrivals) {
+                PullToRefreshDefaults.Indicator(
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    state = pullToRefreshState,
+                    isRefreshing = isRefreshing,
+                )
+            }
+        },
         onRefresh = {
             if (canRefresh) {
                 onRefresh()
@@ -205,13 +221,24 @@ private fun ArrivalHeader(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text(
-                text = arrivalState.statusText(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = arrivalState.statusColor(),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (arrivalState is ArrivalBoardsUiState.Loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Text(
+                    text = arrivalState.statusText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = arrivalState.statusColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         LocationStatusRow(
@@ -847,7 +874,7 @@ private fun RouteArrivalRow(
                     text = routePrimaryText(
                         firstBus = firstBus,
                         failedArrival = failedArrival,
-                        showMissingArrival = showMissingArrival,
+                        showMissingArrival = showMissingArrival || loadedArrival != null,
                     ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -1204,7 +1231,10 @@ private const val SEOUL_METRO_ROUTE_TYPE = "6"
 
 sealed interface ArrivalBoardsUiState {
     data object Idle : ArrivalBoardsUiState
-    data class Loading(val boards: List<BusArrivalBoard> = emptyList()) : ArrivalBoardsUiState
+    data class Loading(
+        val boards: List<BusArrivalBoard> = emptyList(),
+        val hasPreviousArrivals: Boolean = false,
+    ) : ArrivalBoardsUiState
     data class Loaded(val boards: List<BusArrivalBoard>) : ArrivalBoardsUiState
     data class Failed(val throwable: Throwable) : ArrivalBoardsUiState
 }
@@ -1234,7 +1264,8 @@ private fun ArrivalBoardsUiState.statusColor(): Color =
 private fun ArrivalBoardsUiState.statusText(): String =
     when (this) {
         ArrivalBoardsUiState.Idle -> "저장된 정류장을 추가하면 도착 정보를 볼 수 있습니다."
-        is ArrivalBoardsUiState.Loading -> "불러오는 중..."
+        is ArrivalBoardsUiState.Loading ->
+            if (hasPreviousArrivals) "갱신 중" else "불러오는 중..."
         is ArrivalBoardsUiState.Failed -> "오류: ${throwable.toDisplayMessage()}"
         is ArrivalBoardsUiState.Loaded -> "방금 갱신"
     }
@@ -1607,6 +1638,31 @@ private fun ArrivalTabContentPreview() {
         ArrivalTabContent(
             pairs = PreviewSavedPairs,
             arrivalState = ArrivalBoardsUiState.Loaded(PreviewArrivalBoards),
+            onRefresh = {},
+            onReorderRoutes = {},
+            onRemove = {},
+        )
+    }
+}
+
+@Preview(
+    name = "갱신 중에도 이전 도착정보 유지",
+    showBackground = true,
+    showSystemUi = true,
+    widthDp = 412,
+    heightDp = 892,
+)
+@Composable
+fun ArrivalTabRefreshingPreview() {
+    TransitBoardTheme {
+        ArrivalTabContent(
+            modifier = Modifier.safeDrawingPadding(),
+            pairs = PreviewSavedPairs,
+            arrivalState = ArrivalBoardsUiState.Loading(
+                boards = PreviewSavedPairs.toInitialArrivalBoards(PreviewArrivalBoards),
+                hasPreviousArrivals = true,
+            ),
+            locationState = ArrivalLocationUiState.Current,
             onRefresh = {},
             onReorderRoutes = {},
             onRemove = {},

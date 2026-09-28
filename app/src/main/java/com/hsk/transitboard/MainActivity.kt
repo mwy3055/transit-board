@@ -589,7 +589,12 @@ private fun TransitBoardHome(
         }
 
         val pairsToLoad = selectedPairs
-        arrivalState = ArrivalBoardsUiState.Loading(pairsToLoad.toInitialArrivalBoards())
+        val initialBoards = pairsToLoad.toInitialArrivalBoards(arrivalState.currentBoards())
+        val loadingState = ArrivalBoardsUiState.Loading(
+            boards = initialBoards,
+            hasPreviousArrivals = initialBoards.any { it.arrivals.isNotEmpty() },
+        )
+        arrivalState = loadingState
 
         pairsToLoad
             .map { pair ->
@@ -606,6 +611,7 @@ private fun TransitBoardHome(
                             )
                         }
                     }.getOrElse { throwable ->
+                        if (throwable is CancellationException) throw throwable
                         BusArrivalBoard(
                             city = pair.stopCity,
                             stop = pair.stop,
@@ -618,8 +624,8 @@ private fun TransitBoardHome(
                         )
                     }
 
-                    arrivalState = ArrivalBoardsUiState.Loading(
-                        arrivalState.currentBoards().withRouteArrivalBoard(board),
+                    arrivalState = loadingState.copy(
+                        boards = arrivalState.currentBoards().withRouteArrivalBoard(board),
                     )
                 }
             }
@@ -965,15 +971,23 @@ internal fun shouldReloadArrivalsForSelectionChange(
                 currentPairIds.any { pairId -> pairId !in previousPairIds }
             )
 
-internal fun List<SavedTransitRouteStopPair>.toInitialArrivalBoards(): List<BusArrivalBoard> =
-    groupBy { it.stopCity to it.stop }
-        .map { (key, _) ->
+internal fun List<SavedTransitRouteStopPair>.toInitialArrivalBoards(
+    previousBoards: List<BusArrivalBoard> = emptyList(),
+): List<BusArrivalBoard> {
+    val previousBoardsByStop = previousBoards.associateBy {
+        savedStopIdentity(city = it.city, stop = it.stop)
+    }
+    return groupBy { it.stopCity to it.stop }
+        .map { (key, pairs) ->
+            val routes = pairs.map { it.route }.toSet()
+            val previousBoard = previousBoardsByStop[savedStopIdentity(key.first, key.second)]
             BusArrivalBoard(
                 city = key.first,
                 stop = key.second,
-                arrivals = emptyList(),
+                arrivals = previousBoard?.arrivals.orEmpty().filter { it.route in routes },
             )
         }
+}
 
 internal fun List<BusArrivalBoard>.withRouteArrivalBoard(
     routeBoard: BusArrivalBoard,
