@@ -1,0 +1,4 @@
+// Preserve earlier build artifacts while compiling the real app and its local JVM tests.
+gradle.beforeProject { p ->
+    p.layout.buildDirectory.set(new File(p.projectDir, 'build/groups-integration'))
+}

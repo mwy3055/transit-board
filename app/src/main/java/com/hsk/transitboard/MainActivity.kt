@@ -70,6 +70,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -199,6 +200,33 @@ private fun TransitBoardHome(
     currentLocationProvider: CurrentLocationProvider,
 ) {
     val scope = rememberCoroutineScope()
+    val groupStore = remember(activity) { StopGroupSettingsStore(activity.applicationContext) }
+    val initialGroups = remember(groupStore) { runCatching { groupStore.load() } }
+    var groupSettings by remember(groupStore) { mutableStateOf(initialGroups.getOrDefault(StopGroupSettings())) }
+    var isSavingGroups by remember { mutableStateOf(false) }
+    var groupSettingsError by remember {
+        mutableStateOf(if (initialGroups.isFailure) "그룹 설정을 읽지 못했습니다. 앱을 다시 열어 주세요." else null)
+    }
+    val tabStateHolder = rememberSaveableStateHolder()
+
+    fun saveGroupSettings(next: StopGroupSettings, onSaved: () -> Unit) {
+        if (isSavingGroups || initialGroups.isFailure) return
+        isSavingGroups = true
+        groupSettingsError = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { groupStore.save(next) }
+                groupSettings = next
+                onSaved()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                groupSettingsError = "그룹 설정을 저장하지 못했습니다. 다시 시도해 주세요."
+            } finally {
+                isSavingGroups = false
+            }
+        }
+    }
     val permissionPreferences = remember(activity) {
         activity.getSharedPreferences(
             LOCATION_PERMISSION_PREFERENCES,
@@ -911,53 +939,53 @@ private fun TransitBoardHome(
             }
         },
     ) { contentPadding ->
-        when (TransitHomeTab.entries[selectedTabIndex]) {
-            TransitHomeTab.Arrivals -> ArrivalTabContent(
-                modifier = Modifier.padding(contentPadding),
-                pairs = selectedPairs,
-                arrivalState = arrivalState,
-                currentLocation = currentLocation,
-                locationState = locationUiState,
-                isRefreshing = isUnifiedRefreshing,
-                autoRefreshRemainingMillis = autoRefreshRemainingMillis,
-                onRefresh = ::refreshAll,
-                onLocationAction = ::handleLocationAction,
-                onReorderRoutes = { reorderedPairs ->
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            savedPairRepository.reorderPairs(reorderedPairs)
+        tabStateHolder.SaveableStateProvider(selectedTabIndex) {
+            when (TransitHomeTab.entries[selectedTabIndex]) {
+                TransitHomeTab.Arrivals -> GroupedArrivalTabContent(
+                    modifier = Modifier.padding(contentPadding),
+                    pairs = selectedPairs,
+                    settings = groupSettings,
+                    onSaveSettings = ::saveGroupSettings,
+                    isSaving = isSavingGroups,
+                    settingsAvailable = initialGroups.isSuccess,
+                    settingsError = groupSettingsError,
+                    arrivalState = arrivalState,
+                    currentLocation = currentLocation,
+                    locationState = locationUiState,
+                    isRefreshing = isUnifiedRefreshing,
+                    autoRefreshRemainingMillis = autoRefreshRemainingMillis,
+                    onRefresh = ::refreshAll,
+                    onLocationAction = ::handleLocationAction,
+                    onReorderRoutes = { reorderedPairs ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                savedPairRepository.reorderPairs(reorderedPairs)
+                            }
                         }
-                    }
-                },
-                onRemove = { pair ->
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            savedPairRepository.deletePair(pair.id)
-                        }
-                    }
-                },
-            )
+                    },
+                )
 
-            TransitHomeTab.Add -> AddPairTabContent(
-                modifier = Modifier.padding(contentPadding),
-                searchText = searchText,
-                searchResults = searchResults,
-                searchErrorMessage = searchErrorMessage,
-                isSearching = isSearching,
-                savedPairs = selectedPairs,
-                routePicker = routePicker,
-                stopPicker = stopPicker,
-                onSearchTextChange = { searchText = it },
-                onClearSearch = ::clearSearch,
-                onRouteSelected = ::selectRoute,
-                onStopSelected = ::selectStop,
-                onClearRoutePicker = { routePicker = null },
-                onClearStopPicker = { stopPicker = null },
-                onRouteStopSelected = ::addRouteStopPair,
-                onStopRouteSelected = ::addStopRoutePair,
-                onSavedPairRemove = ::removeSavedPair,
-            )
-        }
+                TransitHomeTab.Add -> AddPairTabContent(
+                    modifier = Modifier.padding(contentPadding),
+                    searchText = searchText,
+                    searchResults = searchResults,
+                    searchErrorMessage = searchErrorMessage,
+                    isSearching = isSearching,
+                    savedPairs = selectedPairs,
+                    routePicker = routePicker,
+                    stopPicker = stopPicker,
+                    onSearchTextChange = { searchText = it },
+                    onClearSearch = ::clearSearch,
+                    onRouteSelected = ::selectRoute,
+                    onStopSelected = ::selectStop,
+                    onClearRoutePicker = { routePicker = null },
+                    onClearStopPicker = { stopPicker = null },
+                    onRouteStopSelected = ::addRouteStopPair,
+                    onStopRouteSelected = ::addStopRoutePair,
+                    onSavedPairRemove = ::removeSavedPair,
+                )
+            }
+        } // SaveableStateProvider keeps each top-level tab's state across navigation.
     }
 }
 

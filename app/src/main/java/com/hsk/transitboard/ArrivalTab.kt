@@ -257,7 +257,7 @@ private fun ArrivalHeader(
 }
 
 @Composable
-private fun LocationStatusRow(
+internal fun LocationStatusRow(
     locationState: ArrivalLocationUiState,
     onLocationAction: (() -> Unit)?,
 ) {
@@ -299,7 +299,7 @@ private fun SummaryChip(text: String) {
 }
 
 @Composable
-private fun ArrivalRefreshFab(
+internal fun ArrivalRefreshFab(
     remainingMillis: Long,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
@@ -419,7 +419,7 @@ private fun RoundedSquareCountdownIndicator(
 }
 
 @Composable
-private fun ArrivalEmptyState() {
+internal fun ArrivalEmptyState() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -451,12 +451,12 @@ private fun ArrivalEmptyState() {
 }
 
 @Composable
-private fun StopArrivalCardsContent(
+internal fun StopArrivalCardsContent(
     stopGroups: List<SavedStopGroup>,
     nearbyStops: List<NearbySavedStop>,
     arrivalState: ArrivalBoardsUiState,
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
-    onRemove: (SavedTransitRouteStopPair) -> Unit,
+    onRemove: ((SavedTransitRouteStopPair) -> Unit)?,
 ) {
     val boardsByStop = when (arrivalState) {
         is ArrivalBoardsUiState.Loading -> arrivalState.boards.associateBy {
@@ -517,7 +517,7 @@ private fun StopArrivalCard(
     showMissingArrivals: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
-    onRemove: (SavedTransitRouteStopPair) -> Unit,
+    onRemove: ((SavedTransitRouteStopPair) -> Unit)?,
 ) {
     val cardModifier = if (nearbyLabel == null) {
         Modifier.fillMaxWidth()
@@ -658,7 +658,7 @@ private fun ReorderableRouteArrivalRows(
     board: BusArrivalBoard?,
     showMissingArrivals: Boolean,
     onReorderRoutes: (List<SavedTransitRouteStopPair>) -> Unit,
-    onRemove: (SavedTransitRouteStopPair) -> Unit,
+    onRemove: ((SavedTransitRouteStopPair) -> Unit)?,
 ) {
     var orderedPairs by remember(group.pairs) {
         mutableStateOf(group.pairs)
@@ -815,7 +815,7 @@ private fun ReorderableRouteArrivalRows(
                     arrival = board?.arrivals?.firstOrNull { it.route == pair.route },
                     showMissingArrival = showMissingArrivals,
                     isDragging = isDragging,
-                    onRemove = { onRemove(pair) },
+                    onRemove = onRemove?.let { remove -> { remove(pair) } },
                 )
             }
         }
@@ -829,7 +829,7 @@ private fun RouteArrivalRow(
     arrival: BusRouteArrival?,
     showMissingArrival: Boolean,
     isDragging: Boolean = false,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     val loadedArrival = arrival as? BusRouteArrival.Loaded
     val failedArrival = arrival as? BusRouteArrival.Failed
@@ -928,12 +928,14 @@ private fun RouteArrivalRow(
             },
         )
 
-        IconButton(onClick = onRemove) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "${routeNumber}번 삭제",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (onRemove != null) {
+            IconButton(onClick = onRemove) {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = "${routeNumber}번 삭제",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1261,7 +1263,7 @@ private fun ArrivalBoardsUiState.statusColor(): Color =
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-private fun ArrivalBoardsUiState.statusText(): String =
+internal fun ArrivalBoardsUiState.statusText(): String =
     when (this) {
         ArrivalBoardsUiState.Idle -> "저장된 정류장을 추가하면 도착 정보를 볼 수 있습니다."
         is ArrivalBoardsUiState.Loading ->
