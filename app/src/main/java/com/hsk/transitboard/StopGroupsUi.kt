@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,7 +32,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +63,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +81,7 @@ import com.hsk.transitboard.data.bus.GeoCoordinate
 import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private enum class ArrivalGroupSheet { Closed, Manage, Edit, DefaultTab }
 
@@ -96,6 +103,8 @@ internal fun GroupedArrivalTabContent(
     isRefreshing: Boolean = false,
     autoRefreshRemainingMillis: Long = ARRIVAL_AUTO_REFRESH_INTERVAL_MILLIS,
     onLocationAction: (() -> Unit)? = null,
+    stopOrderEditing: Boolean = false,
+    onStopOrderEditingChange: (Boolean) -> Unit = {},
 ) {
     val currentSettings by rememberUpdatedState(settings)
     val groups = settings.groups
@@ -109,7 +118,50 @@ internal fun GroupedArrivalTabContent(
     var sheet by rememberSaveable { mutableStateOf(ArrivalGroupSheet.Closed) }
     var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     val editingGroup = groups.firstOrNull { it.id == editingGroupId }
-    val allStops = remember(pairs) { buildLocationAwareStopGroups(pairs, null).groups }
+    val allStopOrder = settings.stopOrderForTab(ALL_STOPS_GROUP_ID)
+    val allStops = remember(pairs, allStopOrder) {
+        buildLocationAwareStopGroups(pairs, null, stopOrder = allStopOrder).groups
+    }
+    val selectedGroup = groups.firstOrNull { it.id == selectedId }
+    val selectedStopCount = if (selectedId == ALL_STOPS_GROUP_ID) allStops.size else {
+        allStops.count { it.identity.serialized in selectedGroup?.stopKeys.orEmpty() }
+    }
+    var orderEditingTabId by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftStopKeys by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var managementMenuExpanded by remember { mutableStateOf(false) }
+    var orderFeedbackVisible by remember { mutableStateOf(false) }
+    var orderFeedbackVersion by remember { mutableIntStateOf(0) }
+    val accessibilityManager = LocalAccessibilityManager.current
+
+    LaunchedEffect(orderFeedbackVersion, orderFeedbackVisible) {
+        if (orderFeedbackVisible) {
+            val duration = accessibilityManager?.calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis = 2_500L,
+                containsIcons = false,
+                containsText = true,
+                containsControls = false,
+            ) ?: 2_500L
+            delay(duration)
+            orderFeedbackVisible = false
+        }
+    }
+
+    fun beginStopOrderEditing(tabId: String) {
+        if (isSaving || !settingsAvailable || tabId !in currentSettings.tabIds) return
+        val targetGroup = currentSettings.groups.firstOrNull { it.id == tabId }
+        val targetStops = buildLocationAwareStopGroups(
+            pairsForStopGroup(pairs, targetGroup),
+            null,
+            stopOrder = currentSettings.stopOrderForTab(tabId),
+        ).groups
+        if (targetStops.size < 2) return
+        orderEditingTabId = tabId
+        draftStopKeys = targetStops.map { it.identity.serialized }
+        managementMenuExpanded = false
+        sheet = ArrivalGroupSheet.Closed
+        orderFeedbackVisible = false
+        onStopOrderEditingChange(true)
+    }
 
     LaunchedEffect(pendingGroupId, tabIds) {
         val id = pendingGroupId ?: return@LaunchedEffect
@@ -132,6 +184,58 @@ internal fun GroupedArrivalTabContent(
     fun selectGroup(id: String) {
         scope.launch { pagerState.animateScrollToPage(tabIds.indexOf(id).coerceAtLeast(0)) }
     }
+
+    if (stopOrderEditing) {
+        val targetTabId = orderEditingTabId ?: selectedId
+        val targetGroup = groups.firstOrNull { it.id == targetTabId }
+        val targetExists = targetTabId in tabIds
+        val targetOrder = settings.stopOrderForTab(targetTabId)
+        val targetStops = remember(pairs, targetGroup, targetOrder, targetExists) {
+            if (!targetExists) emptyList() else buildLocationAwareStopGroups(
+                pairsForStopGroup(pairs, targetGroup), null, stopOrder = targetOrder,
+            ).groups
+        }
+        val editorStops = stopGroupsInOrder(targetStops, draftStopKeys.orEmpty())
+        StopOrderEditor(
+            stops = editorStops,
+            isSaving = isSaving,
+            canSave = settingsAvailable && targetExists,
+            errorMessage = settingsError ?: if (!targetExists) "이 목록을 찾을 수 없어요. 편집을 취소해 주세요." else null,
+            onMove = { from, to ->
+                if (!isSaving && from in editorStops.indices && to in editorStops.indices) {
+                    draftStopKeys = editorStops.map { it.identity.serialized }.toMutableList().apply {
+                        add(to, removeAt(from))
+                    }
+                }
+            },
+            onCancel = {
+                if (!isSaving) {
+                    draftStopKeys = null
+                    orderEditingTabId = null
+                    onStopOrderEditingChange(false)
+                }
+            },
+            onSave = {
+                if (!isSaving && settingsAvailable && targetTabId in currentSettings.tabIds) {
+                    val nextSettings = currentSettings.withStopOrderForTab(
+                        tabId = targetTabId,
+                        draftOrder = (editorStops.map { it.identity.serialized } + draftStopKeys.orEmpty()).distinct(),
+                        currentStopKeys = targetStops.map { it.identity.serialized },
+                    )
+                    onSaveSettings(nextSettings) {
+                        draftStopKeys = null
+                        orderEditingTabId = null
+                        onStopOrderEditingChange(false)
+                        orderFeedbackVersion += 1
+                        orderFeedbackVisible = true
+                    }
+                }
+            },
+            modifier = modifier,
+            listName = if (targetTabId == ALL_STOPS_GROUP_ID) "전체" else targetGroup?.name ?: "선택한 목록",
+        )
+        return
+    }
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
         modifier = modifier.fillMaxSize(),
@@ -151,6 +255,7 @@ internal fun GroupedArrivalTabContent(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = { StopOrderCompletionFeedback(feedbackVisible = orderFeedbackVisible) },
             floatingActionButton = {
                 if (pairs.isNotEmpty()) {
                     ArrivalRefreshFab(
@@ -172,9 +277,30 @@ internal fun GroupedArrivalTabContent(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    TextButton(onClick = { sheet = ArrivalGroupSheet.Manage }) {
-                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("그룹 관리", modifier = Modifier.padding(start = 6.dp))
+                    Box {
+                        TextButton(onClick = { managementMenuExpanded = true }) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("관리", modifier = Modifier.padding(start = 6.dp))
+                        }
+                        DropdownMenu(
+                            expanded = managementMenuExpanded,
+                            onDismissRequest = { managementMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("정류장 순서 편집") },
+                                enabled = settingsAvailable && !isSaving && selectedStopCount > 1,
+                                onClick = { beginStopOrderEditing(selectedId) },
+                                leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("그룹 관리") },
+                                onClick = {
+                                    managementMenuExpanded = false
+                                    sheet = ArrivalGroupSheet.Manage
+                                },
+                                leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                            )
+                        }
                     }
                 }
                 Text(
@@ -220,10 +346,12 @@ internal fun GroupedArrivalTabContent(
                     userScrollEnabled = tabIds.size > 1,
                     verticalAlignment = Alignment.Top,
                 ) { page ->
-                    val pageGroup = groups.firstOrNull { it.id == tabIds[page] }
+                    val pageTabId = tabIds[page]
+                    val pageGroup = groups.firstOrNull { it.id == pageTabId }
                     val visiblePairs = pairsForStopGroup(pairs, pageGroup)
-                    val visibleLocationGroups = remember(visiblePairs, currentLocation) {
-                        buildLocationAwareStopGroups(visiblePairs, currentLocation)
+                    val pageStopOrder = settings.stopOrderForTab(pageTabId)
+                    val visibleLocationGroups = remember(visiblePairs, currentLocation, pageStopOrder) {
+                        buildLocationAwareStopGroups(visiblePairs, currentLocation, stopOrder = pageStopOrder)
                     }
                     val visibleStops = visibleLocationGroups.groups
                     Column(
@@ -231,11 +359,20 @@ internal fun GroupedArrivalTabContent(
                             .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 100.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Text(
-                            text = "정류장 ${visibleStops.size}개 · 노선 ${visiblePairs.size}개",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "정류장 ${visibleStops.size}개 · 노선 ${visiblePairs.size}개",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (visibleStops.size > 1) {
+                                TextButton(
+                                    onClick = { beginStopOrderEditing(pageTabId) },
+                                    enabled = settingsAvailable && !isSaving,
+                                ) { Text("순서 편집") }
+                            }
+                        }
                         if (visibleStops.isEmpty() && pageGroup == null) {
                             ArrivalEmptyState()
                         } else if (visibleStops.isEmpty()) {

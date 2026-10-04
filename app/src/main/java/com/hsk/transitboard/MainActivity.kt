@@ -117,7 +117,9 @@ import com.hsk.transitboard.location.LocationPermissionState
 import com.hsk.transitboard.location.resolveLocationPermissionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -204,6 +206,7 @@ private fun TransitBoardHome(
     val initialGroups = remember(groupStore) { runCatching { groupStore.load() } }
     var groupSettings by remember(groupStore) { mutableStateOf(initialGroups.getOrDefault(StopGroupSettings())) }
     var isSavingGroups by remember { mutableStateOf(false) }
+    var stopOrderEditing by rememberSaveable { mutableStateOf(false) }
     var groupSettingsError by remember {
         mutableStateOf(if (initialGroups.isFailure) "그룹 설정을 읽지 못했습니다. 앱을 다시 열어 주세요." else null)
     }
@@ -215,13 +218,23 @@ private fun TransitBoardHome(
         groupSettingsError = null
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { groupStore.save(next) }
+                withContext(Dispatchers.IO) {
+                    val saveContext = currentCoroutineContext()
+                    synchronized(StopGroupSettingsStore.settingsLock) {
+                        saveContext.ensureActive()
+                        groupStore.save(next)
+                    }
+                }
                 groupSettings = next
                 onSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                groupSettingsError = "그룹 설정을 저장하지 못했습니다. 다시 시도해 주세요."
+                groupSettingsError = if (stopOrderEditing) {
+                    "정류장 순서를 저장하지 못했습니다. 다시 시도해 주세요."
+                } else {
+                    "그룹 설정을 저장하지 못했습니다. 다시 시도해 주세요."
+                }
             } finally {
                 isSavingGroups = false
             }
@@ -923,17 +936,19 @@ private fun TransitBoardHome(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                PrimaryTabRow(
-                    modifier = Modifier.navigationBarsPadding(),
-                    selectedTabIndex = selectedTabIndex,
-                ) {
-                    TransitHomeTab.entries.forEachIndexed { index, tab ->
-                        Tab(
-                            selected = selectedTabIndex == index,
-                            onClick = { selectedTabIndex = index },
-                            text = { Text(text = tab.label) },
-                        )
+            if (!stopOrderEditing) {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    PrimaryTabRow(
+                        modifier = Modifier.navigationBarsPadding(),
+                        selectedTabIndex = selectedTabIndex,
+                    ) {
+                        TransitHomeTab.entries.forEachIndexed { index, tab ->
+                            Tab(
+                                selected = selectedTabIndex == index,
+                                onClick = { selectedTabIndex = index },
+                                text = { Text(text = tab.label) },
+                            )
+                        }
                     }
                 }
             }
@@ -949,6 +964,11 @@ private fun TransitBoardHome(
                     isSaving = isSavingGroups,
                     settingsAvailable = initialGroups.isSuccess,
                     settingsError = groupSettingsError,
+                    stopOrderEditing = stopOrderEditing,
+                    onStopOrderEditingChange = {
+                        stopOrderEditing = it
+                        if (it && initialGroups.isSuccess) groupSettingsError = null
+                    },
                     arrivalState = arrivalState,
                     currentLocation = currentLocation,
                     locationState = locationUiState,

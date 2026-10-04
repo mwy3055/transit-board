@@ -1432,11 +1432,12 @@ internal fun buildLocationAwareStopGroups(
     currentLocation: GeoCoordinate?,
     maxDistanceMeters: Double = NEARBY_STOP_MAX_DISTANCE_METERS,
     maxNearbyStopCount: Int = NEARBY_STOP_MAX_COUNT,
+    stopOrder: List<String> = emptyList(),
 ): LocationAwareStopGroups {
     require(maxDistanceMeters >= 0.0) { "maxDistanceMeters must not be negative." }
     require(maxNearbyStopCount >= 0) { "maxNearbyStopCount must not be negative." }
 
-    val groups = pairs.toSavedStopGroups()
+    val groups = stopGroupsInOrder(pairs.toSavedStopGroups(), stopOrder)
     if (groups.isEmpty() || currentLocation == null) {
         return LocationAwareStopGroups(groups = groups, nearbyStops = emptyList())
     }
