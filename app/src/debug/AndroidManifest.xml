@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <application>
+        <meta-data android:name="io.github.hsk.updater.repository" tools:node="remove" />
+        <receiver android:name="io.github.hsk.updater.compose.InstallReceiver" tools:node="remove" />
+        <provider
+            android:name=".data.credentials.SeoulKeyProvider"
+            android:authorities="${applicationId}.credentials"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>
