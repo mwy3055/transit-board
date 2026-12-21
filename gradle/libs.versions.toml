@@ -5,6 +5,7 @@ compose-bom = "2026.04.01"
 activity-compose = "1.13.0"
 androidx-core = "1.18.0"
 coroutines = "1.10.2"
+hsk-updater = "0.1.2"
 junit-jupiter = "5.14.1"
 ksp = "2.3.5"
 ktor = "3.5.0"
@@ -14,6 +15,7 @@ androidx-test-runner = "1.7.0"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+hsk-updater = { id = "io.github.hsk.updater", version.ref = "hsk-updater" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

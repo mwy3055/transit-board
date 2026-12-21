@@ -1,0 +1,3 @@
+# Preserve the published Maven files byte for byte, including their checksums.
+/hsk-maven/** -text
+/hsk-maven/**/*.pom whitespace=cr-at-eol
