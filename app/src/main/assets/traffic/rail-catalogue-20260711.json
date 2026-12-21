@@ -1,0 +1,1638 @@
+[
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "shinbundang"
+    },
+    "label": "신분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "1",
+    "directionLabel": "광교(경기대) 방면",
+    "sourceRevision": "KRIC-code-20260711-topology-20260630",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D04"
+        },
+        "name": "신사",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4305"
+        },
+        "name": "논현",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4306"
+        },
+        "name": "신논현",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4307"
+        },
+        "name": "강남",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4308"
+        },
+        "name": "양재(서초구청)",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4309"
+        },
+        "name": "양재시민의숲(매헌)",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4310"
+        },
+        "name": "청계산입구",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4311"
+        },
+        "name": "판교(판교테크노밸리)",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4312"
+        },
+        "name": "정자",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D13"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D14"
+        },
+        "name": "동천",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D15"
+        },
+        "name": "수지구청",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4316"
+        },
+        "name": "성복",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4317"
+        },
+        "name": "상현",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4318"
+        },
+        "name": "광교중앙(아주대)",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4319"
+        },
+        "name": "광교(경기대)",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "shinbundang"
+    },
+    "label": "신분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "0",
+    "directionLabel": "신사 방면",
+    "sourceRevision": "KRIC-code-20260711-topology-20260630",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4319"
+        },
+        "name": "광교(경기대)",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4318"
+        },
+        "name": "광교중앙(아주대)",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4317"
+        },
+        "name": "상현",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4316"
+        },
+        "name": "성복",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D15"
+        },
+        "name": "수지구청",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D14"
+        },
+        "name": "동천",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D13"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4312"
+        },
+        "name": "정자",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4311"
+        },
+        "name": "판교(판교테크노밸리)",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4310"
+        },
+        "name": "청계산입구",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4309"
+        },
+        "name": "양재시민의숲(매헌)",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4308"
+        },
+        "name": "양재(서초구청)",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4307"
+        },
+        "name": "강남",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4306"
+        },
+        "name": "신논현",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4305"
+        },
+        "name": "논현",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D04"
+        },
+        "name": "신사",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "suinbundang"
+    },
+    "label": "수인분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "1",
+    "directionLabel": "인천 방면",
+    "sourceRevision": "KRIC-code-20260711-K209-K272-except-K268",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K209"
+        },
+        "name": "청량리",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K210"
+        },
+        "name": "왕십리",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K211"
+        },
+        "name": "서울숲",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K212"
+        },
+        "name": "압구정로데오",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K213"
+        },
+        "name": "강남구청",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K214"
+        },
+        "name": "선정릉",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K215"
+        },
+        "name": "선릉",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K216"
+        },
+        "name": "한티",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K217"
+        },
+        "name": "도곡",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K218"
+        },
+        "name": "구룡",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K219"
+        },
+        "name": "개포동",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K220"
+        },
+        "name": "대모산입구",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K221"
+        },
+        "name": "수서",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K222"
+        },
+        "name": "복정(동서울대학)",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K223"
+        },
+        "name": "가천대",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K224"
+        },
+        "name": "태평",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K225"
+        },
+        "name": "모란",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K226"
+        },
+        "name": "야탑",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K227"
+        },
+        "name": "이매(성남아트센터)",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K228"
+        },
+        "name": "서현",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K229"
+        },
+        "name": "수내(한국잡월드)",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K230"
+        },
+        "name": "정자",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K231"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K232"
+        },
+        "name": "오리",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K233"
+        },
+        "name": "죽전(단국대)",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K234"
+        },
+        "name": "보정",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K235"
+        },
+        "name": "구성",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K236"
+        },
+        "name": "신갈",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K237"
+        },
+        "name": "기흥(백남준아트센터)",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K238"
+        },
+        "name": "상갈(루터대학교)",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K239"
+        },
+        "name": "청명",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K240"
+        },
+        "name": "영통(경희대)",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K241"
+        },
+        "name": "망포",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K242"
+        },
+        "name": "매탄권선",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K243"
+        },
+        "name": "수원시청(경기도문화의전당)",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K244"
+        },
+        "name": "매교",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K245"
+        },
+        "name": "수원",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K246"
+        },
+        "name": "고색",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K247"
+        },
+        "name": "오목천",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K248"
+        },
+        "name": "어천",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K249"
+        },
+        "name": "야목",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K250"
+        },
+        "name": "사리",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K251"
+        },
+        "name": "한대앞",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K252"
+        },
+        "name": "중앙",
+        "order": 44,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K253"
+        },
+        "name": "고잔",
+        "order": 45,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K254"
+        },
+        "name": "초지",
+        "order": 46,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K255"
+        },
+        "name": "안산",
+        "order": 47,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K256"
+        },
+        "name": "신길온천",
+        "order": 48,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K257"
+        },
+        "name": "정왕",
+        "order": 49,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K258"
+        },
+        "name": "오이도",
+        "order": 50,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K259"
+        },
+        "name": "달월",
+        "order": 51,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K260"
+        },
+        "name": "월곶",
+        "order": 52,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K261"
+        },
+        "name": "소래포구",
+        "order": 53,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K262"
+        },
+        "name": "인천논현",
+        "order": 54,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K263"
+        },
+        "name": "호구포",
+        "order": 55,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K264"
+        },
+        "name": "남동인더스파크",
+        "order": 56,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K265"
+        },
+        "name": "원인재",
+        "order": 57,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K266"
+        },
+        "name": "연수",
+        "order": 58,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K267"
+        },
+        "name": "송도",
+        "order": 59,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K269"
+        },
+        "name": "인하대",
+        "order": 60,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K270"
+        },
+        "name": "숭의(인하대병원)",
+        "order": 61,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K271"
+        },
+        "name": "신포",
+        "order": 62,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K272"
+        },
+        "name": "인천",
+        "order": 63,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "suinbundang"
+    },
+    "label": "수인분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "0",
+    "directionLabel": "청량리 방면",
+    "sourceRevision": "KRIC-code-20260711-K209-K272-except-K268",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K272"
+        },
+        "name": "인천",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K271"
+        },
+        "name": "신포",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K270"
+        },
+        "name": "숭의(인하대병원)",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K269"
+        },
+        "name": "인하대",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K267"
+        },
+        "name": "송도",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K266"
+        },
+        "name": "연수",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K265"
+        },
+        "name": "원인재",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K264"
+        },
+        "name": "남동인더스파크",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K263"
+        },
+        "name": "호구포",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K262"
+        },
+        "name": "인천논현",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K261"
+        },
+        "name": "소래포구",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K260"
+        },
+        "name": "월곶",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K259"
+        },
+        "name": "달월",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K258"
+        },
+        "name": "오이도",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K257"
+        },
+        "name": "정왕",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K256"
+        },
+        "name": "신길온천",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K255"
+        },
+        "name": "안산",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K254"
+        },
+        "name": "초지",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K253"
+        },
+        "name": "고잔",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K252"
+        },
+        "name": "중앙",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K251"
+        },
+        "name": "한대앞",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K250"
+        },
+        "name": "사리",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K249"
+        },
+        "name": "야목",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K248"
+        },
+        "name": "어천",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K247"
+        },
+        "name": "오목천",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K246"
+        },
+        "name": "고색",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K245"
+        },
+        "name": "수원",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K244"
+        },
+        "name": "매교",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K243"
+        },
+        "name": "수원시청(경기도문화의전당)",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K242"
+        },
+        "name": "매탄권선",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K241"
+        },
+        "name": "망포",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K240"
+        },
+        "name": "영통(경희대)",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K239"
+        },
+        "name": "청명",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K238"
+        },
+        "name": "상갈(루터대학교)",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K237"
+        },
+        "name": "기흥(백남준아트센터)",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K236"
+        },
+        "name": "신갈",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K235"
+        },
+        "name": "구성",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K234"
+        },
+        "name": "보정",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K233"
+        },
+        "name": "죽전(단국대)",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K232"
+        },
+        "name": "오리",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K231"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K230"
+        },
+        "name": "정자",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K229"
+        },
+        "name": "수내(한국잡월드)",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K228"
+        },
+        "name": "서현",
+        "order": 44,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K227"
+        },
+        "name": "이매(성남아트센터)",
+        "order": 45,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K226"
+        },
+        "name": "야탑",
+        "order": 46,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K225"
+        },
+        "name": "모란",
+        "order": 47,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K224"
+        },
+        "name": "태평",
+        "order": 48,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K223"
+        },
+        "name": "가천대",
+        "order": 49,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K222"
+        },
+        "name": "복정(동서울대학)",
+        "order": 50,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K221"
+        },
+        "name": "수서",
+        "order": 51,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K220"
+        },
+        "name": "대모산입구",
+        "order": 52,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K219"
+        },
+        "name": "개포동",
+        "order": 53,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K218"
+        },
+        "name": "구룡",
+        "order": 54,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K217"
+        },
+        "name": "도곡",
+        "order": 55,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K216"
+        },
+        "name": "한티",
+        "order": 56,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K215"
+        },
+        "name": "선릉",
+        "order": 57,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K214"
+        },
+        "name": "선정릉",
+        "order": 58,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K213"
+        },
+        "name": "강남구청",
+        "order": 59,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K212"
+        },
+        "name": "압구정로데오",
+        "order": 60,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K211"
+        },
+        "name": "서울숲",
+        "order": 61,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K210"
+        },
+        "name": "왕십리",
+        "order": 62,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K209"
+        },
+        "name": "청량리",
+        "order": 63,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  }
+]

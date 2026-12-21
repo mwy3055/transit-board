@@ -1,0 +1,3578 @@
+[
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "shinbundang"
+    },
+    "label": "신분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "1",
+    "directionLabel": "광교(경기대) 방면",
+    "sourceRevision": "KRIC-code-20260711-topology-20260630",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D04"
+        },
+        "name": "신사",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4305"
+        },
+        "name": "논현",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4306"
+        },
+        "name": "신논현",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4307"
+        },
+        "name": "강남",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4308"
+        },
+        "name": "양재(서초구청)",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4309"
+        },
+        "name": "양재시민의숲(매헌)",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4310"
+        },
+        "name": "청계산입구",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4311"
+        },
+        "name": "판교(판교테크노밸리)",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4312"
+        },
+        "name": "정자",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D13"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D14"
+        },
+        "name": "동천",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D15"
+        },
+        "name": "수지구청",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4316"
+        },
+        "name": "성복",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4317"
+        },
+        "name": "상현",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4318"
+        },
+        "name": "광교중앙(아주대)",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4319"
+        },
+        "name": "광교(경기대)",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "shinbundang"
+    },
+    "label": "신분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "0",
+    "directionLabel": "신사 방면",
+    "sourceRevision": "KRIC-code-20260711-topology-20260630",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4319"
+        },
+        "name": "광교(경기대)",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4318"
+        },
+        "name": "광교중앙(아주대)",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4317"
+        },
+        "name": "상현",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4316"
+        },
+        "name": "성복",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D15"
+        },
+        "name": "수지구청",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D14"
+        },
+        "name": "동천",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D13"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4312"
+        },
+        "name": "정자",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4311"
+        },
+        "name": "판교(판교테크노밸리)",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4310"
+        },
+        "name": "청계산입구",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4309"
+        },
+        "name": "양재시민의숲(매헌)",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4308"
+        },
+        "name": "양재(서초구청)",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4307"
+        },
+        "name": "강남",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4306"
+        },
+        "name": "신논현",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:4305"
+        },
+        "name": "논현",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "DX:D1:D04"
+        },
+        "name": "신사",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "suinbundang"
+    },
+    "label": "수인분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "1",
+    "directionLabel": "인천 방면",
+    "sourceRevision": "KRIC-code-20260711-K209-K272-except-K268",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K209"
+        },
+        "name": "청량리",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K210"
+        },
+        "name": "왕십리",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K211"
+        },
+        "name": "서울숲",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K212"
+        },
+        "name": "압구정로데오",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K213"
+        },
+        "name": "강남구청",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K214"
+        },
+        "name": "선정릉",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K215"
+        },
+        "name": "선릉",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K216"
+        },
+        "name": "한티",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K217"
+        },
+        "name": "도곡",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K218"
+        },
+        "name": "구룡",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K219"
+        },
+        "name": "개포동",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K220"
+        },
+        "name": "대모산입구",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K221"
+        },
+        "name": "수서",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K222"
+        },
+        "name": "복정(동서울대학)",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K223"
+        },
+        "name": "가천대",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K224"
+        },
+        "name": "태평",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K225"
+        },
+        "name": "모란",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K226"
+        },
+        "name": "야탑",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K227"
+        },
+        "name": "이매(성남아트센터)",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K228"
+        },
+        "name": "서현",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K229"
+        },
+        "name": "수내(한국잡월드)",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K230"
+        },
+        "name": "정자",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K231"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K232"
+        },
+        "name": "오리",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K233"
+        },
+        "name": "죽전(단국대)",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K234"
+        },
+        "name": "보정",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K235"
+        },
+        "name": "구성",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K236"
+        },
+        "name": "신갈",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K237"
+        },
+        "name": "기흥(백남준아트센터)",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K238"
+        },
+        "name": "상갈(루터대학교)",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K239"
+        },
+        "name": "청명",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K240"
+        },
+        "name": "영통(경희대)",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K241"
+        },
+        "name": "망포",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K242"
+        },
+        "name": "매탄권선",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K243"
+        },
+        "name": "수원시청(경기도문화의전당)",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K244"
+        },
+        "name": "매교",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K245"
+        },
+        "name": "수원",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K246"
+        },
+        "name": "고색",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K247"
+        },
+        "name": "오목천",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K248"
+        },
+        "name": "어천",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K249"
+        },
+        "name": "야목",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K250"
+        },
+        "name": "사리",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K251"
+        },
+        "name": "한대앞",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K252"
+        },
+        "name": "중앙",
+        "order": 44,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K253"
+        },
+        "name": "고잔",
+        "order": 45,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K254"
+        },
+        "name": "초지",
+        "order": 46,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K255"
+        },
+        "name": "안산",
+        "order": 47,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K256"
+        },
+        "name": "신길온천",
+        "order": 48,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K257"
+        },
+        "name": "정왕",
+        "order": 49,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K258"
+        },
+        "name": "오이도",
+        "order": 50,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K259"
+        },
+        "name": "달월",
+        "order": 51,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K260"
+        },
+        "name": "월곶",
+        "order": 52,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K261"
+        },
+        "name": "소래포구",
+        "order": 53,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K262"
+        },
+        "name": "인천논현",
+        "order": 54,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K263"
+        },
+        "name": "호구포",
+        "order": 55,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K264"
+        },
+        "name": "남동인더스파크",
+        "order": 56,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K265"
+        },
+        "name": "원인재",
+        "order": 57,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K266"
+        },
+        "name": "연수",
+        "order": 58,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K267"
+        },
+        "name": "송도",
+        "order": 59,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K269"
+        },
+        "name": "인하대",
+        "order": 60,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K270"
+        },
+        "name": "숭의(인하대병원)",
+        "order": 61,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K271"
+        },
+        "name": "신포",
+        "order": 62,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K272"
+        },
+        "name": "인천",
+        "order": 63,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "kric-rail",
+      "value": "suinbundang"
+    },
+    "label": "수인분당선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "0",
+    "directionLabel": "청량리 방면",
+    "sourceRevision": "KRIC-code-20260711-K209-K272-except-K268",
+    "stops": [
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K272"
+        },
+        "name": "인천",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K271"
+        },
+        "name": "신포",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K270"
+        },
+        "name": "숭의(인하대병원)",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K269"
+        },
+        "name": "인하대",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K267"
+        },
+        "name": "송도",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K266"
+        },
+        "name": "연수",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K265"
+        },
+        "name": "원인재",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K264"
+        },
+        "name": "남동인더스파크",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K263"
+        },
+        "name": "호구포",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K262"
+        },
+        "name": "인천논현",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K261"
+        },
+        "name": "소래포구",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K260"
+        },
+        "name": "월곶",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K259"
+        },
+        "name": "달월",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K258"
+        },
+        "name": "오이도",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K257"
+        },
+        "name": "정왕",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K256"
+        },
+        "name": "신길온천",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K255"
+        },
+        "name": "안산",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K254"
+        },
+        "name": "초지",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K253"
+        },
+        "name": "고잔",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K252"
+        },
+        "name": "중앙",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K251"
+        },
+        "name": "한대앞",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K250"
+        },
+        "name": "사리",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K249"
+        },
+        "name": "야목",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K248"
+        },
+        "name": "어천",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K247"
+        },
+        "name": "오목천",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K246"
+        },
+        "name": "고색",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K245"
+        },
+        "name": "수원",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K244"
+        },
+        "name": "매교",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K243"
+        },
+        "name": "수원시청(경기도문화의전당)",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K242"
+        },
+        "name": "매탄권선",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K241"
+        },
+        "name": "망포",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K240"
+        },
+        "name": "영통(경희대)",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K239"
+        },
+        "name": "청명",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K238"
+        },
+        "name": "상갈(루터대학교)",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K237"
+        },
+        "name": "기흥(백남준아트센터)",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K236"
+        },
+        "name": "신갈",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K235"
+        },
+        "name": "구성",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K234"
+        },
+        "name": "보정",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K233"
+        },
+        "name": "죽전(단국대)",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K232"
+        },
+        "name": "오리",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K231"
+        },
+        "name": "미금(분당서울대병원)",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K230"
+        },
+        "name": "정자",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K229"
+        },
+        "name": "수내(한국잡월드)",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K228"
+        },
+        "name": "서현",
+        "order": 44,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K227"
+        },
+        "name": "이매(성남아트센터)",
+        "order": 45,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K226"
+        },
+        "name": "야탑",
+        "order": 46,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K225"
+        },
+        "name": "모란",
+        "order": 47,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K224"
+        },
+        "name": "태평",
+        "order": 48,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K223"
+        },
+        "name": "가천대",
+        "order": 49,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K222"
+        },
+        "name": "복정(동서울대학)",
+        "order": 50,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K221"
+        },
+        "name": "수서",
+        "order": 51,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K220"
+        },
+        "name": "대모산입구",
+        "order": 52,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K219"
+        },
+        "name": "개포동",
+        "order": 53,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K218"
+        },
+        "name": "구룡",
+        "order": 54,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K217"
+        },
+        "name": "도곡",
+        "order": 55,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K216"
+        },
+        "name": "한티",
+        "order": 56,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K215"
+        },
+        "name": "선릉",
+        "order": 57,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K214"
+        },
+        "name": "선정릉",
+        "order": 58,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K213"
+        },
+        "name": "강남구청",
+        "order": 59,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K212"
+        },
+        "name": "압구정로데오",
+        "order": 60,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K211"
+        },
+        "name": "서울숲",
+        "order": 61,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K210"
+        },
+        "name": "왕십리",
+        "order": 62,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "kric-station",
+          "value": "KR:K1:K209"
+        },
+        "name": "청량리",
+        "order": 63,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "seoulmetro-rail",
+      "value": "seoul-4"
+    },
+    "label": "4호선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "1",
+    "directionLabel": "오이도 방면",
+    "sourceRevision": "sm-66bec173e9237897-kric-82eb99524ec9df49/usecase-direction-v1",
+    "circular": false,
+    "stops": [
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0405"
+        },
+        "name": "진접",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0406"
+        },
+        "name": "오남",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0408"
+        },
+        "name": "별내별가람",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0409"
+        },
+        "name": "불암산",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0410"
+        },
+        "name": "상계",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0411"
+        },
+        "name": "노원",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0412"
+        },
+        "name": "창동",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0413"
+        },
+        "name": "쌍문",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0414"
+        },
+        "name": "수유",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0415"
+        },
+        "name": "미아",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0416"
+        },
+        "name": "미아사거리",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0417"
+        },
+        "name": "길음",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0418"
+        },
+        "name": "성신여대입구",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0419"
+        },
+        "name": "한성대입구",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0420"
+        },
+        "name": "혜화",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0421"
+        },
+        "name": "동대문",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0422"
+        },
+        "name": "동대문역사문화공원",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0423"
+        },
+        "name": "충무로",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0424"
+        },
+        "name": "명동",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0425"
+        },
+        "name": "회현",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0426"
+        },
+        "name": "서울역",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0427"
+        },
+        "name": "숙대입구",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0428"
+        },
+        "name": "삼각지",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0429"
+        },
+        "name": "신용산",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0430"
+        },
+        "name": "이촌",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0431"
+        },
+        "name": "동작",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0432"
+        },
+        "name": "총신대입구",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0433"
+        },
+        "name": "사당",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0434"
+        },
+        "name": "남태령",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1450"
+        },
+        "name": "선바위",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1451"
+        },
+        "name": "경마공원",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1452"
+        },
+        "name": "대공원",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1453"
+        },
+        "name": "과천",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1454"
+        },
+        "name": "정부과천청사",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1455"
+        },
+        "name": "인덕원",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1456"
+        },
+        "name": "평촌",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1457"
+        },
+        "name": "범계",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1458"
+        },
+        "name": "금정",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1751"
+        },
+        "name": "산본",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1763"
+        },
+        "name": "수리산",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1752"
+        },
+        "name": "대야미",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1753"
+        },
+        "name": "반월",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1754"
+        },
+        "name": "상록수",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1755"
+        },
+        "name": "한대앞",
+        "order": 44,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1756"
+        },
+        "name": "중앙",
+        "order": 45,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1757"
+        },
+        "name": "고잔",
+        "order": 46,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1758"
+        },
+        "name": "초지",
+        "order": 47,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1759"
+        },
+        "name": "안산",
+        "order": 48,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1760"
+        },
+        "name": "신길온천",
+        "order": 49,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1761"
+        },
+        "name": "정왕",
+        "order": 50,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1762"
+        },
+        "name": "오이도",
+        "order": 51,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "seoulmetro-rail",
+      "value": "seoul-4"
+    },
+    "label": "4호선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "0",
+    "directionLabel": "진접 방면",
+    "sourceRevision": "sm-66bec173e9237897-kric-82eb99524ec9df49/usecase-direction-v1",
+    "circular": false,
+    "stops": [
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1762"
+        },
+        "name": "오이도",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1761"
+        },
+        "name": "정왕",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1760"
+        },
+        "name": "신길온천",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1759"
+        },
+        "name": "안산",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1758"
+        },
+        "name": "초지",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1757"
+        },
+        "name": "고잔",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1756"
+        },
+        "name": "중앙",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1755"
+        },
+        "name": "한대앞",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1754"
+        },
+        "name": "상록수",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1753"
+        },
+        "name": "반월",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1752"
+        },
+        "name": "대야미",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1763"
+        },
+        "name": "수리산",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1751"
+        },
+        "name": "산본",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1458"
+        },
+        "name": "금정",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1457"
+        },
+        "name": "범계",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1456"
+        },
+        "name": "평촌",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1455"
+        },
+        "name": "인덕원",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1454"
+        },
+        "name": "정부과천청사",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1453"
+        },
+        "name": "과천",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1452"
+        },
+        "name": "대공원",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1451"
+        },
+        "name": "경마공원",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "1450"
+        },
+        "name": "선바위",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0434"
+        },
+        "name": "남태령",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0433"
+        },
+        "name": "사당",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0432"
+        },
+        "name": "총신대입구",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0431"
+        },
+        "name": "동작",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0430"
+        },
+        "name": "이촌",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0429"
+        },
+        "name": "신용산",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0428"
+        },
+        "name": "삼각지",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0427"
+        },
+        "name": "숙대입구",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0426"
+        },
+        "name": "서울역",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0425"
+        },
+        "name": "회현",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0424"
+        },
+        "name": "명동",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0423"
+        },
+        "name": "충무로",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0422"
+        },
+        "name": "동대문역사문화공원",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0421"
+        },
+        "name": "동대문",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0420"
+        },
+        "name": "혜화",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0419"
+        },
+        "name": "한성대입구",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0418"
+        },
+        "name": "성신여대입구",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0417"
+        },
+        "name": "길음",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0416"
+        },
+        "name": "미아사거리",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0415"
+        },
+        "name": "미아",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0414"
+        },
+        "name": "수유",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0413"
+        },
+        "name": "쌍문",
+        "order": 44,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0412"
+        },
+        "name": "창동",
+        "order": 45,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0411"
+        },
+        "name": "노원",
+        "order": 46,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0410"
+        },
+        "name": "상계",
+        "order": 47,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0409"
+        },
+        "name": "불암산",
+        "order": 48,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0408"
+        },
+        "name": "별내별가람",
+        "order": 49,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0406"
+        },
+        "name": "오남",
+        "order": 50,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0405"
+        },
+        "name": "진접",
+        "order": 51,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "seoulmetro-rail",
+      "value": "seoul-2"
+    },
+    "label": "2호선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "0",
+    "directionLabel": "내선순환",
+    "sourceRevision": "sm-66bec173e9237897-kric-82eb99524ec9df49/usecase-direction-v1",
+    "circular": true,
+    "stops": [
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0234"
+        },
+        "name": "신도림",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0235"
+        },
+        "name": "문래",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0236"
+        },
+        "name": "영등포구청",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0237"
+        },
+        "name": "당산",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0238"
+        },
+        "name": "합정",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0239"
+        },
+        "name": "홍대입구",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0240"
+        },
+        "name": "신촌",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0241"
+        },
+        "name": "이대",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0242"
+        },
+        "name": "아현",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0243"
+        },
+        "name": "충정로",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0201"
+        },
+        "name": "시청",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0202"
+        },
+        "name": "을지로입구",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0203"
+        },
+        "name": "을지로3가",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0204"
+        },
+        "name": "을지로4가",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0205"
+        },
+        "name": "동대문역사문화공원",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0206"
+        },
+        "name": "신당",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0207"
+        },
+        "name": "상왕십리",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0208"
+        },
+        "name": "왕십리",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0209"
+        },
+        "name": "한양대",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0210"
+        },
+        "name": "뚝섬",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0211"
+        },
+        "name": "성수",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0212"
+        },
+        "name": "건대입구",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0213"
+        },
+        "name": "구의",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0214"
+        },
+        "name": "강변",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0215"
+        },
+        "name": "잠실나루",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0216"
+        },
+        "name": "잠실",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0217"
+        },
+        "name": "잠실새내",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0218"
+        },
+        "name": "종합운동장",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0219"
+        },
+        "name": "삼성",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0220"
+        },
+        "name": "선릉",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0221"
+        },
+        "name": "역삼",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0222"
+        },
+        "name": "강남",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0223"
+        },
+        "name": "교대",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0224"
+        },
+        "name": "서초",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0225"
+        },
+        "name": "방배",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0226"
+        },
+        "name": "사당",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0227"
+        },
+        "name": "낙성대",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0228"
+        },
+        "name": "서울대입구",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0229"
+        },
+        "name": "봉천",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0230"
+        },
+        "name": "신림",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0231"
+        },
+        "name": "신대방",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0232"
+        },
+        "name": "구로디지털단지",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0233"
+        },
+        "name": "대림",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  },
+  {
+    "line": {
+      "provider": "seoulmetro-rail",
+      "value": "seoul-2"
+    },
+    "label": "2호선",
+    "mode": "RAIL",
+    "region": "수도권",
+    "direction": "1",
+    "directionLabel": "외선순환",
+    "sourceRevision": "sm-66bec173e9237897-kric-82eb99524ec9df49/usecase-direction-v1",
+    "circular": true,
+    "stops": [
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0233"
+        },
+        "name": "대림",
+        "order": 1,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0232"
+        },
+        "name": "구로디지털단지",
+        "order": 2,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0231"
+        },
+        "name": "신대방",
+        "order": 3,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0230"
+        },
+        "name": "신림",
+        "order": 4,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0229"
+        },
+        "name": "봉천",
+        "order": 5,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0228"
+        },
+        "name": "서울대입구",
+        "order": 6,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0227"
+        },
+        "name": "낙성대",
+        "order": 7,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0226"
+        },
+        "name": "사당",
+        "order": 8,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0225"
+        },
+        "name": "방배",
+        "order": 9,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0224"
+        },
+        "name": "서초",
+        "order": 10,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0223"
+        },
+        "name": "교대",
+        "order": 11,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0222"
+        },
+        "name": "강남",
+        "order": 12,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0221"
+        },
+        "name": "역삼",
+        "order": 13,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0220"
+        },
+        "name": "선릉",
+        "order": 14,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0219"
+        },
+        "name": "삼성",
+        "order": 15,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0218"
+        },
+        "name": "종합운동장",
+        "order": 16,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0217"
+        },
+        "name": "잠실새내",
+        "order": 17,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0216"
+        },
+        "name": "잠실",
+        "order": 18,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0215"
+        },
+        "name": "잠실나루",
+        "order": 19,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0214"
+        },
+        "name": "강변",
+        "order": 20,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0213"
+        },
+        "name": "구의",
+        "order": 21,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0212"
+        },
+        "name": "건대입구",
+        "order": 22,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0211"
+        },
+        "name": "성수",
+        "order": 23,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0210"
+        },
+        "name": "뚝섬",
+        "order": 24,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0209"
+        },
+        "name": "한양대",
+        "order": 25,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0208"
+        },
+        "name": "왕십리",
+        "order": 26,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0207"
+        },
+        "name": "상왕십리",
+        "order": 27,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0206"
+        },
+        "name": "신당",
+        "order": 28,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0205"
+        },
+        "name": "동대문역사문화공원",
+        "order": 29,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0204"
+        },
+        "name": "을지로4가",
+        "order": 30,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0203"
+        },
+        "name": "을지로3가",
+        "order": 31,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0202"
+        },
+        "name": "을지로입구",
+        "order": 32,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0201"
+        },
+        "name": "시청",
+        "order": 33,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0243"
+        },
+        "name": "충정로",
+        "order": 34,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0242"
+        },
+        "name": "아현",
+        "order": 35,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0241"
+        },
+        "name": "이대",
+        "order": 36,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0240"
+        },
+        "name": "신촌",
+        "order": 37,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0239"
+        },
+        "name": "홍대입구",
+        "order": 38,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0238"
+        },
+        "name": "합정",
+        "order": 39,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0237"
+        },
+        "name": "당산",
+        "order": 40,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0236"
+        },
+        "name": "영등포구청",
+        "order": 41,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0235"
+        },
+        "name": "문래",
+        "order": 42,
+        "point": null,
+        "boardingAllowed": true
+      },
+      {
+        "identity": {
+          "provider": "seoulmetro-station",
+          "value": "0234"
+        },
+        "name": "신도림",
+        "order": 43,
+        "point": null,
+        "boardingAllowed": true
+      }
+    ]
+  }
+]
