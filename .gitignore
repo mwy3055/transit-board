@@ -13,4 +13,9 @@
 *.ap_
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.dpapi
+*.lineage
+*.idsig
 .DS_Store
