@@ -29,12 +29,12 @@ MainActivity의 SaveableStateProvider가 하단 탭 이동 중 그룹 페이지 
 ## 검증 및 빌드
 
 ```powershell
-.\gradlew.bat -I groups-integration.init.gradle :app:assembleDebug :app:testDebugUnitTest
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
 PC 단위 테스트 183개 통과(새 그룹 회귀 테스트 9개 포함). 실제 기기 instrumentation 테스트는 사용하지 않는다.
-APK: `app/build/groups-integration/outputs/apk/debug/app-debug.apk`
-패키지: `com.hsk.transitboard` (기존 실제 앱).
+APK: `app/build/outputs/apk/debug/app-debug.apk`
+디버그 앱의 패키지는 `com.hsk.transitboard.debug`이고 릴리스 앱은 `com.hsk.transitboard`를 사용한다.
 
 원래 검색 구현과 검색 콜백, 기존 도착 갱신/조회 헬퍼가 보존됐는지 원문 비교로 확인했다.
 수정 전 MainActivity/ArrivalTab 원문은 build/stop-groups-source-backup-20260928-175511에 보존했다.
