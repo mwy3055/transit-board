@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- These public providers currently require HTTP; no global cleartext permission. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">ws.bus.go.kr</domain>
+        <domain includeSubdomains="false">openapi.seoul.go.kr</domain>
+        <domain includeSubdomains="false">swopenapi.seoul.go.kr</domain>
+    </domain-config>
+</network-security-config>

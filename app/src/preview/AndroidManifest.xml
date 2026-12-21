@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+
+    <application
+        android:allowBackup="false"
+        android:label="도착정보 갱신 시안"
+        tools:replace="android:allowBackup,android:label">
+        <!-- Only the Compose tooling activity is available in the isolated preview APK. -->
+        <activity android:name="com.hsk.transitboard.MainActivity" tools:node="remove" />
+        <meta-data android:name="io.github.hsk.updater.repository" tools:node="remove" />
+        <receiver android:name="io.github.hsk.updater.compose.InstallReceiver" tools:node="remove" />
+    </application>
+</manifest>

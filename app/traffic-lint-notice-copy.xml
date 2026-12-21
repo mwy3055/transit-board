@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Kept for preservation; these exact files are excluded from compilation by traffic-integration-v2.gradle. -->
+    <issue id="all">
+        <ignore path="src/main/java/com/hsk/transitboard/MainActivity.kt" />
+        <ignore path="src/trafficIntegration/java/com/hsk/transitboard/TrafficIntegratedMainActivity.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/JourneyRevisionStore.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/TrafficTransport.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveTrafficFeeds.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveTrafficFeedsV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContent.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV2.kt" />
+        <ignore path="src/androidTest/java/com/hsk/transitboard/traffic/live/TrafficAndroidPublicReadTest.kt" />
+        <ignore path="src/test/java/com/hsk/transitboard/traffic/live/LiveTrafficSourcesTest.kt" />
+        <ignore path="src/test/java/com/hsk/transitboard/traffic/live/TrafficSourceRegressionTest.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV3.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveJourneyCatalogue.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveTrafficFeedsV3.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveJourneyCatalogueV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveTrafficFeedsV4.kt" />
+        <ignore path="src/androidTest/java/com/hsk/transitboard/traffic/live/TrafficAndroidPublicReadTestV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/TrafficTransportV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveJourneyCatalogueV3.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV4.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV5.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/TrafficJourney.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveTrafficFeedsV5.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV6.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/TrafficTabCoordinator.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/TrafficTransportV3.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV7.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV8.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/ItsEventRequestPolicy.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV9.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/TrafficJourneyV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/TrafficJourneyV3.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV10.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV11.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/TrafficAssessment.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV12.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/LiveTrafficFeedsV6.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/ItsEventRequestPolicyV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/SeoulRailNotices.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV13.kt" />
+        <ignore path="src/test/java/com/hsk/transitboard/traffic/live/SeoulRailNoticesTest.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/live/SeoulRailNoticesV2.kt" />
+        <ignore path="src/main/java/com/hsk/transitboard/traffic/ui/TrafficTabContentV14.kt" />
+    </issue>
+    <!-- Existing Windows value paths load successfully through java.util.Properties.
+         Preserve user's local settings rather than rewriting them for this formatting diagnostic. -->
+    <issue id="PropertyEscape">
+        <ignore path="../gradle.properties" />
+        <ignore path="../local.properties" />
+    </issue>
+</lint>
