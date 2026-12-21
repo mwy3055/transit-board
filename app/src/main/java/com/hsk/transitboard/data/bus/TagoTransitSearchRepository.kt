@@ -78,7 +78,7 @@ class TagoTransitSearchRepository(
             endpoint = "BusRouteInfoInqireService/getRouteNoList",
             parameters = mapOf(
                 "cityCode" to cityCode,
-                "routeNo" to query.normalizedRouteQuery(),
+                "routeNo" to query.withoutLeadingZeroesIfNumeric(),
                 "numOfRows" to ROUTE_SEARCH_ROWS,
                 "pageNo" to "1",
             ),
@@ -216,13 +216,6 @@ class TagoTransitSearchRepository(
             is JsonArray -> mapNotNull { it as? JsonObject }
             is JsonObject -> listOf(this)
             else -> emptyList()
-        }
-
-    private fun String.normalizedRouteQuery(): String =
-        if (all(Char::isDigit)) {
-            trimStart('0').ifBlank { this }
-        } else {
-            this
         }
 
     companion object {

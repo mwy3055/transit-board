@@ -279,12 +279,7 @@ class TagoBusStopDataStore(
         targetStopOrder: Int,
         routeStopCount: Int,
     ): ApproachingBus? {
-        val viaTurnaround = nodeOrder > targetStopOrder
-        val stopsAway = when {
-            nodeOrder <= targetStopOrder -> targetStopOrder - nodeOrder
-            nodeOrder <= routeStopCount -> (routeStopCount - nodeOrder) + targetStopOrder
-            else -> return null
-        }
+        val stopsAway = remainingStopsOnRoute(nodeOrder, targetStopOrder, routeStopCount) ?: return null
 
         return ApproachingBus(
             vehicleId = vehicleNumber,
@@ -296,7 +291,7 @@ class TagoBusStopDataStore(
             latitude = latitude,
             longitude = longitude,
             routeType = routeType,
-            viaTurnaround = viaTurnaround,
+            viaTurnaround = nodeOrder > targetStopOrder,
         )
     }
 

@@ -203,13 +203,6 @@ class CompositeTransitSearchRepository(
         return if (prefix.any(Char::isDigit)) prefix else this
     }
 
-    private fun String.withoutLeadingZeroesIfNumeric(): String =
-        if (isDigitsOnly()) {
-            trimStart('0').ifBlank { this }
-        } else {
-            this
-        }
-
     private fun String.levenshteinDistanceTo(other: String): Int {
         if (isEmpty()) {
             return other.length

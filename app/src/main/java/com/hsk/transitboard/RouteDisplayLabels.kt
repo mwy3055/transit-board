@@ -39,27 +39,19 @@ internal data class RoutePickerHeaderText(
     val routeSummary: String?,
 )
 
-internal fun routeCandidateDisplayTexts(routes: List<TransitRouteCandidate>): List<RouteCandidateDisplayText> {
+internal fun routeCandidateDisplayTexts(routes: List<TransitRouteCandidate>): List<RouteCandidateDisplayText> =
+    routeDisplayTexts(routes, TransitRouteCandidate::routeDestinationText)
+
+internal fun routeSearchResultDisplayTexts(routes: List<TransitRouteCandidate>): List<RouteCandidateDisplayText> =
+    routeDisplayTexts(routes, TransitRouteCandidate::routeDetailText)
+
+private fun routeDisplayTexts(
+    routes: List<TransitRouteCandidate>,
+    primaryLabel: (TransitRouteCandidate) -> String?,
+): List<RouteCandidateDisplayText> {
     val routeLabels = routeCandidateLabels(routes)
     return routes.mapIndexed { index, candidate ->
-        val label = candidate.routeDestinationText() ?: candidate.city.displayName
-        val secondary = listOfNotNull(
-            routeLabelDisambiguation(routeLabels[index]),
-            candidate.city.displayName,
-        )
-            .firstOrNull { text -> text.isNotBlank() && text != label }
-
-        RouteCandidateDisplayText(
-            label = label,
-            secondary = secondary,
-        )
-    }
-}
-
-internal fun routeSearchResultDisplayTexts(routes: List<TransitRouteCandidate>): List<RouteCandidateDisplayText> {
-    val routeLabels = routeCandidateLabels(routes)
-    return routes.mapIndexed { index, candidate ->
-        val label = candidate.routeDetailText() ?: candidate.city.displayName
+        val label = primaryLabel(candidate) ?: candidate.city.displayName
         val secondary = listOfNotNull(
             routeLabelDisambiguation(routeLabels[index]),
             candidate.city.displayName,

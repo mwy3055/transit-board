@@ -6,15 +6,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import java.io.IOException
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 class GbisTransitSearchRepository(
     private val serviceKey: String,
@@ -26,10 +18,6 @@ class GbisTransitSearchRepository(
         require(baseUrl.isNotBlank()) { "baseUrl must not be blank." }
     }
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-    }
-
     override suspend fun search(input: String): TransitSearchResults {
         val query = input.trim()
         if (query.isBlank()) {
@@ -39,7 +27,7 @@ class GbisTransitSearchRepository(
         return TransitSearchResults(
             routes = requestItems(
                 endpoint = "getBusRouteListv2",
-                parameters = mapOf("keyword" to query.normalizedRouteQuery()),
+                parameters = mapOf("keyword" to query.withoutLeadingZeroesIfNumeric()),
                 itemKey = "busRouteList",
             ).mapNotNull { item -> item.toRouteCandidate() }
                 .distinctBy { it.route.providerIds.gbisRouteId ?: it.route.routeNumber.value },
@@ -66,34 +54,7 @@ class GbisTransitSearchRepository(
         endpoint: String,
         parameters: Map<String, String>,
         itemKey: String,
-    ): List<JsonObject> {
-        val responseText = request(endpoint, parameters)
-        val root = parseResponse(responseText)
-        val response = root.objectOrNull("response") ?: root
-        val header = response.objectOrNull("msgHeader")
-            ?: throw parseFailure("GBIS response does not contain msgHeader.")
-        val resultCode = header.text("resultCode")
-            ?: throw parseFailure("GBIS response does not contain resultCode.")
-        val resultMessage = header.text("resultMessage") ?: ""
-
-        if (resultCode == NO_RESULT_CODE) {
-            return emptyList()
-        }
-
-        if (resultCode != SUCCESS_CODE) {
-            throw BusStopDataException(
-                reason = BusStopDataException.Reason.ApiRejected(
-                    provider = PROVIDER,
-                    code = resultCode,
-                    providerMessage = resultMessage,
-                ),
-                message = "GBIS rejected the request: $resultCode $resultMessage",
-            )
-        }
-
-        val body = response.objectOrNull("msgBody") ?: return emptyList()
-        return body[itemKey]?.objectList().orEmpty()
-    }
+    ): List<JsonObject> = parseGbisItems(request(endpoint, parameters), itemKey)
 
     private suspend fun request(
         endpoint: String,
@@ -119,12 +80,12 @@ class GbisTransitSearchRepository(
     }
 
     private fun JsonObject.toRouteCandidate(): TransitRouteCandidate? {
-        val routeId = text("routeId") ?: return null
-        val routeNumber = text("routeName") ?: return null
-        val start = text("startStationName")
-        val end = text("endStationName")
-        val routeTypeCode = text("routeTypeCd")
-        val routeTypeName = text("routeTypeName")
+        val routeId = gbisText("routeId") ?: return null
+        val routeNumber = gbisText("routeName") ?: return null
+        val start = gbisText("startStationName")
+        val end = gbisText("endStationName")
+        val routeTypeCode = gbisText("routeTypeCd")
+        val routeTypeName = gbisText("routeTypeName")
 
         return TransitRouteCandidate(
             city = toTransitCity(),
@@ -144,29 +105,29 @@ class GbisTransitSearchRepository(
     }
 
     private fun JsonObject.toStopCandidate(fallbackCity: TransitCity): TransitStopCandidate? {
-        val stationId = text("stationId") ?: return null
-        val mobileNo = text("mobileNo")
+        val stationId = gbisText("stationId") ?: return null
+        val mobileNo = gbisText("mobileNo")
             ?.takeUnless { it == "0" }
         return TransitStopCandidate(
             city = toTransitCity(fallbackCity),
             stop = TransitStopRef(
                 displayId = mobileNo ?: stationId,
-                displayName = text("stationName"),
+                displayName = gbisText("stationName"),
                 providerIds = ProviderStopIds(gbisStationId = stationId),
             ),
             stopLocation = geoCoordinateOrNull(
-                latitude = text("y")?.toDoubleOrNull(),
-                longitude = text("x")?.toDoubleOrNull(),
+                latitude = gbisText("y")?.toDoubleOrNull(),
+                longitude = gbisText("x")?.toDoubleOrNull(),
             ),
         )
     }
 
     private fun JsonObject.toTransitCity(fallback: TransitCity? = null): TransitCity {
-        val displayName = text("regionName")
-            ?: text("adminName")
+        val displayName = gbisText("regionName")
+            ?: gbisText("adminName")
             ?: fallback?.displayName
             ?: GYEONGGI_DISPLAY_NAME
-        val districtCode = text("districtCd")
+        val districtCode = gbisText("districtCd")
             ?: fallback?.providerIds?.gbisAreaId
             ?: GYEONGGI_DISTRICT_CODE
 
@@ -188,60 +149,11 @@ class GbisTransitSearchRepository(
             "$routeNumber\uBC88"
         }
 
-    private fun parseResponse(responseText: String): JsonObject =
-        try {
-            json.parseToJsonElement(responseText).jsonObject
-        } catch (exception: IllegalArgumentException) {
-            throw BusStopDataException(
-                reason = BusStopDataException.Reason.Parse(PROVIDER),
-                message = "GBIS response was not a JSON object.",
-                cause = exception,
-            )
-        } catch (exception: SerializationException) {
-            throw BusStopDataException(
-                reason = BusStopDataException.Reason.Parse(PROVIDER),
-                message = "GBIS response could not be parsed.",
-                cause = exception,
-            )
-        }
-
-    private fun parseFailure(message: String): BusStopDataException =
-        BusStopDataException(
-            reason = BusStopDataException.Reason.Parse(PROVIDER),
-            message = message,
-        )
-
-    private fun JsonObject.objectOrNull(key: String): JsonObject? =
-        this[key] as? JsonObject
-
-    private fun JsonObject.text(key: String): String? =
-        (this[key] as? JsonPrimitive)
-            ?.jsonPrimitive
-            ?.contentOrNull
-            ?.trim()
-            ?.takeIf(String::isNotBlank)
-
-    private fun JsonElement.objectList(): List<JsonObject> =
-        when (this) {
-            is JsonArray -> mapNotNull { it as? JsonObject }
-            is JsonObject -> listOf(this)
-            else -> emptyList()
-        }
-
-    private fun String.normalizedRouteQuery(): String =
-        if (all(Char::isDigit)) {
-            trimStart('0').ifBlank { this }
-        } else {
-            this
-        }
-
     private fun String?.hasText(): Boolean =
         !isNullOrBlank()
 
     companion object {
         private val PROVIDER = BusDataProvider.GBIS
-        private const val SUCCESS_CODE = "0"
-        private const val NO_RESULT_CODE = "4"
         private const val GYEONGGI_DISPLAY_NAME = "\uACBD\uAE30"
         private const val GYEONGGI_DISTRICT_CODE = "2"
         private const val DEFAULT_BASE_URL = "https://apis.data.go.kr/6410000/busrouteservice/v2"

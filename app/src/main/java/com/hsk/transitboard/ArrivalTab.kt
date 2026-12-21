@@ -1320,12 +1320,19 @@ fun Throwable.toDisplayMessage(): String =
         }
 
         is BusStopDataException -> when (val currentReason = reason) {
+            is BusStopDataException.Reason.Network ->
+                if (currentReason.provider == BusDataProvider.SEOUL) {
+                    "서울 버스 서버에 연결하지 못했습니다. 네트워크 상태를 확인해 주세요."
+                } else {
+                    message ?: "서버에 연결하지 못했습니다."
+                }
+
             is BusStopDataException.Reason.ApiRejected ->
                 if (
                     currentReason.provider == BusDataProvider.SEOUL &&
                     currentReason.code == SEOUL_AUTH_FAILURE_CODE
                 ) {
-                    "서울 버스 API 인증 실패: local.properties에 SEOUL_BUS_SERVICE_KEY를 설정하세요. (${currentReason.providerMessage})"
+                    "서울 버스 API 인증에 실패했습니다. 등록한 API 키와 서비스 이용 권한을 확인하세요."
                 } else {
                     "${currentReason.provider} API 오류 ${currentReason.code}: ${currentReason.providerMessage}"
                 }

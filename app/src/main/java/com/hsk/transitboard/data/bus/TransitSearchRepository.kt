@@ -166,19 +166,12 @@ class FakeTransitSearchRepository : TransitSearchRepository {
         )
 
     private fun TransitRouteCandidate.matches(query: String): Boolean =
-        route.routeNumber.value.contains(query.normalizedRouteQuery(), ignoreCase = true) ||
+        route.routeNumber.value.contains(query.withoutLeadingZeroesIfNumeric(), ignoreCase = true) ||
             displayName.contains(query, ignoreCase = true)
 
     private fun TransitStopCandidate.matches(query: String): Boolean =
         stop.displayId.contains(query, ignoreCase = true) ||
             displayName.contains(query, ignoreCase = true)
-
-    private fun String.normalizedRouteQuery(): String =
-        if (all(Char::isDigit)) {
-            trimStart('0').ifBlank { this }
-        } else {
-            this
-        }
 
     private companion object {
         const val SEOUL_TRUNK_ROUTE_TYPE = "3"

@@ -103,6 +103,27 @@ class GbisTransitSearchRepositoryTest {
         )
     }
 
+    @Test
+    fun `reads a single route from an unwrapped response`() = runTest {
+        val response = """
+            {
+              "msgHeader": {"resultCode": " 0 "},
+              "msgBody": {"busRouteList": {"routeId": 123, "routeName": " 88 "}}
+            }
+        """.trimIndent()
+        val route = createRepository(listOf(response)).search("88").routes.single().route
+
+        assertEquals("123", route.providerIds.gbisRouteId)
+        assertEquals("88", route.routeNumber.value)
+    }
+
+    @Test
+    fun `returns no routes for the no-result code even if a body is present`() = runTest {
+        val response = gbisResponse("busRouteList", """{"routeId":123,"routeName":"88"}""", resultCode = 4)
+
+        assertEquals(TransitSearchResults.Empty, createRepository(listOf(response)).search("88"))
+    }
+
     private fun createRepository(
         responses: List<String>,
         capturedRequests: MutableList<HttpRequestData> = mutableListOf(),

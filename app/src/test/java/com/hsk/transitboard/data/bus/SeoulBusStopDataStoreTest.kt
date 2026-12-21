@@ -63,6 +63,8 @@ class SeoulBusStopDataStoreTest {
         assertEquals(listOf(false, false), result.vehicles.map { it.viaTurnaround })
 
         assertEquals(1, requests.size)
+        assertEquals("http", requests.single().url.protocol.name)
+        assertEquals("ws.bus.go.kr", requests.single().url.host)
         assertEquals("/api/rest/arrive/getArrInfoByRouteAll", requests.single().url.encodedPath)
         assertEquals("fake-service-key", requests.single().url.parameters["serviceKey"])
         assertEquals("100100009", requests.single().url.parameters["busRouteId"])
@@ -359,7 +361,6 @@ class SeoulBusStopDataStoreTest {
         return SeoulBusStopDataStore(
             serviceKey = "fake-service-key",
             httpClient = HttpClient(engine),
-            baseUrl = "http://example.test/api/rest",
             nowMillis = { 1234L },
         )
     }

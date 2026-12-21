@@ -43,6 +43,8 @@ class SeoulTransitSearchRepositoryTest {
         )
         assertEquals("104 (Start -> End)", result.routes.single().displayName)
         assertEquals(emptyList<TransitStopCandidate>(), result.stops)
+        assertEquals("http", requests.single().url.protocol.name)
+        assertEquals("ws.bus.go.kr", requests.single().url.host)
         assertEquals("/api/rest/busRouteInfo/getBusRouteList", requests.single().url.encodedPath)
         assertEquals("104", requests.single().url.parameters["strSrch"])
     }
@@ -603,7 +605,6 @@ class SeoulTransitSearchRepositoryTest {
         return SeoulTransitSearchRepository(
             serviceKey = "fake-service-key",
             httpClient = HttpClient(engine),
-            baseUrl = "http://example.test/api/rest",
         )
     }
 

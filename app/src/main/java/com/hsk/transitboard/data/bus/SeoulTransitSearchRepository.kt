@@ -1,7 +1,6 @@
 package com.hsk.transitboard.data.bus
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
@@ -12,12 +11,12 @@ import org.w3c.dom.Element
 
 class SeoulTransitSearchRepository(
     private val serviceKey: String,
-    private val httpClient: HttpClient = createDefaultHttpClient(),
-    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val httpClient: HttpClient = seoulBusClient(),
+    private val baseUrl: String = SEOUL_BUS_API,
 ) : TransitSearchRepository {
     init {
         require(serviceKey.isNotBlank()) { "serviceKey must not be blank." }
-        require(baseUrl.isNotBlank()) { "baseUrl must not be blank." }
+        require(baseUrl == SEOUL_BUS_API) { "Unexpected Seoul bus endpoint." }
     }
 
     override suspend fun search(input: String): TransitSearchResults {
@@ -65,7 +64,7 @@ class SeoulTransitSearchRepository(
     private suspend fun searchRoutes(query: String): List<TransitRouteCandidate> =
         requestItems(
             endpoint = "busRouteInfo/getBusRouteList",
-            parameters = mapOf("strSrch" to query.normalizedRouteQuery()),
+            parameters = mapOf("strSrch" to query.withoutLeadingZeroesIfNumeric()),
         ).mapNotNull { item -> item.toRouteCandidateFromRouteSearch() }
             .distinctBy { it.route.providerIds.seoulBusRouteId ?: it.route.routeNumber.value }
 
@@ -415,13 +414,6 @@ class SeoulTransitSearchRepository(
             message = message,
         )
 
-    private fun String.normalizedRouteQuery(): String =
-        if (all(Char::isDigit)) {
-            trimStart('0').ifBlank { this }
-        } else {
-            this
-        }
-
     private fun TransitStopCandidate.directionHintGroupKey(): String =
         "${city.normalizedName}:${displayName}"
 
@@ -453,7 +445,6 @@ class SeoulTransitSearchRepository(
         private const val MAX_DIRECTION_HINTS = 2
         private const val NO_ARRIVAL_MESSAGE = "없음"
         private const val DEPARTURE_WAIT_MESSAGE = "출발대기"
-        private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
         private const val SEOUL_AIRPORT_ROUTE_TYPE = "1"
         private const val SEOUL_INCHEON_ROUTE_TYPE = "7"
         private const val SEOUL_GYEONGGI_ROUTE_TYPE = "8"
@@ -474,10 +465,5 @@ class SeoulTransitSearchRepository(
             displayName = "\uACBD\uAE30",
             normalizedName = "gyeonggi",
         )
-
-        private fun createDefaultHttpClient(): HttpClient =
-            HttpClient(OkHttp) {
-                expectSuccess = false
-            }
     }
 }

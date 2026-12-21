@@ -48,6 +48,13 @@ value class RouteNumber(val value: String) {
     }
 }
 
+internal fun String.withoutLeadingZeroesIfNumeric(): String =
+    if (all(Char::isDigit)) {
+        trimStart('0').ifBlank { this }
+    } else {
+        this
+    }
+
 data class TransitStopRef(
     val displayId: String,
     val displayName: String? = null,
@@ -107,6 +114,13 @@ data class ApproachingBus(
         require(stopsAway >= 0) { "stopsAway must not be negative." }
     }
 }
+
+internal fun remainingStopsOnRoute(currentStopOrder: Int, targetStopOrder: Int, routeStopCount: Int): Int? =
+    when {
+        currentStopOrder <= targetStopOrder -> targetStopOrder - currentStopOrder
+        currentStopOrder <= routeStopCount -> (routeStopCount - currentStopOrder) + targetStopOrder
+        else -> null
+    }
 
 enum class BusDataProvider {
     TAGO,

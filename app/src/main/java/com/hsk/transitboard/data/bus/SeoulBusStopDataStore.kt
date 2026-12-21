@@ -1,7 +1,6 @@
 package com.hsk.transitboard.data.bus
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
@@ -12,13 +11,13 @@ import org.w3c.dom.Element
 
 class SeoulBusStopDataStore(
     private val serviceKey: String,
-    private val httpClient: HttpClient = createDefaultHttpClient(),
-    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val httpClient: HttpClient = seoulBusClient(),
+    private val baseUrl: String = SEOUL_BUS_API,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : BusStopDataStore {
     init {
         require(serviceKey.isNotBlank()) { "serviceKey must not be blank." }
-        require(baseUrl.isNotBlank()) { "baseUrl must not be blank." }
+        require(baseUrl == SEOUL_BUS_API) { "Unexpected Seoul bus endpoint." }
     }
 
     override suspend fun getApproachingBuses(query: BusApproachQuery): BusApproachPositions {
@@ -298,11 +297,5 @@ class SeoulBusStopDataStore(
         private val PROVIDER = BusDataProvider.SEOUL
         private val NO_ARRIVAL_MESSAGES = setOf("없음", "출발대기")
         private const val SUCCESS_CODE = "0"
-        private const val DEFAULT_BASE_URL = "http://ws.bus.go.kr/api/rest"
-
-        private fun createDefaultHttpClient(): HttpClient =
-            HttpClient(OkHttp) {
-                expectSuccess = false
-            }
     }
 }
