@@ -31,7 +31,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -128,7 +129,8 @@ internal fun GroupedArrivalTabContent(
     }
     var orderEditingTabId by rememberSaveable { mutableStateOf<String?>(null) }
     var draftStopKeys by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    var managementMenuExpanded by remember { mutableStateOf(false) }
+    var settingsMenuExpanded by remember { mutableStateOf(false) }
+    var showAppInfo by rememberSaveable { mutableStateOf(false) }
     var orderFeedbackVisible by remember { mutableStateOf(false) }
     var orderFeedbackVersion by remember { mutableIntStateOf(0) }
     val accessibilityManager = LocalAccessibilityManager.current
@@ -157,7 +159,7 @@ internal fun GroupedArrivalTabContent(
         if (targetStops.size < 2) return
         orderEditingTabId = tabId
         draftStopKeys = targetStops.map { it.identity.serialized }
-        managementMenuExpanded = false
+        settingsMenuExpanded = false
         sheet = ArrivalGroupSheet.Closed
         orderFeedbackVisible = false
         onStopOrderEditingChange(true)
@@ -278,13 +280,13 @@ internal fun GroupedArrivalTabContent(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Box {
-                        TextButton(onClick = { managementMenuExpanded = true }) {
-                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("관리", modifier = Modifier.padding(start = 6.dp))
+                        TextButton(onClick = { settingsMenuExpanded = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("설정", modifier = Modifier.padding(start = 6.dp))
                         }
                         DropdownMenu(
-                            expanded = managementMenuExpanded,
-                            onDismissRequest = { managementMenuExpanded = false },
+                            expanded = settingsMenuExpanded,
+                            onDismissRequest = { settingsMenuExpanded = false },
                         ) {
                             DropdownMenuItem(
                                 text = { Text("정류장 순서 편집") },
@@ -295,10 +297,26 @@ internal fun GroupedArrivalTabContent(
                             DropdownMenuItem(
                                 text = { Text("그룹 관리") },
                                 onClick = {
-                                    managementMenuExpanded = false
+                                    settingsMenuExpanded = false
                                     sheet = ArrivalGroupSheet.Manage
                                 },
                                 leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("앱 정보") },
+                                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                trailingIcon = {
+                                    Text(
+                                        text = "v${BuildConfig.VERSION_NAME}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                onClick = {
+                                    settingsMenuExpanded = false
+                                    showAppInfo = true
+                                },
                             )
                         }
                     }
@@ -410,6 +428,10 @@ internal fun GroupedArrivalTabContent(
         }
 
     } // PullToRefreshBox
+
+    if (showAppInfo) {
+        AppInfoSheet(onDismiss = { showAppInfo = false })
+    }
 
     if (sheet != ArrivalGroupSheet.Closed) {
         ModalBottomSheet(

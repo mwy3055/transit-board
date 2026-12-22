@@ -21,6 +21,12 @@ its own app data and Keystore entries. Only the release checks GitHub.
 
 ## App updates
 
+Open **도착 정보 → 설정** to see the installed version beside **앱 정보**.
+Tap **앱 정보** for the build number. On a release build, **업데이트 확인**
+checks GitHub immediately, even during the automatic check interval.
+Installation requires a separate tap. **GitHub 릴리스 노트** opens the
+installed version's notes or those of a newly offered update.
+
 Transit Board checks the latest public GitHub Release when the main screen
 opens. After a successful check with no update or a dismissal, hsk-updater
 waits six hours before checking again on a subsequent launch. The preview
