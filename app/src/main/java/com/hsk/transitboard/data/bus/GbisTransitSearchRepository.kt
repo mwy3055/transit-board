@@ -44,7 +44,16 @@ class GbisTransitSearchRepository(
             parameters = mapOf("routeId" to routeId),
             itemKey = "busRouteStationList",
         ).mapNotNull { item -> item.toStopCandidate(route.city) }
-            .distinctBy { it.stop.providerIds.gbisStationId ?: it.stop.displayId }
+            .inRouteOrder()
+    }
+
+    private val positionSource by lazy {
+        GbisBusStopDataStore(serviceKey, httpClient, baseUrl.trimEnd('/').removeSuffix("/busrouteservice/v2"))
+    }
+
+    override suspend fun getRoutePositions(route: TransitRouteCandidate): List<RouteBusPosition>? {
+        val routeId = route.route.providerIds.gbisRouteId?.takeIf(String::isNotBlank) ?: return null
+        return positionSource.routePositions(routeId)
     }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> =
@@ -110,6 +119,8 @@ class GbisTransitSearchRepository(
             ?.takeUnless { it == "0" }
         return TransitStopCandidate(
             city = toTransitCity(fallbackCity),
+            routeOrder = (gbisText("stationSeq") ?: gbisText("stationOrder"))?.toIntOrNull(),
+            isTurnaround = gbisText("turnYn") == "Y",
             stop = TransitStopRef(
                 displayId = mobileNo ?: stationId,
                 displayName = gbisText("stationName"),

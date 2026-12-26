@@ -160,6 +160,11 @@ class TagoBusStopDataStore(
             )
     }
 
+    internal suspend fun routePositions(cityCode: String, routeId: String): List<RouteBusPosition> =
+        fetchBusLocations(cityCode, routeId).map {
+            RouteBusPosition(it.nodeOrder, it.vehicleNumber, stopId = it.nodeId)
+        }
+
     private suspend fun fetchBusLocations(
         cityCode: String,
         routeId: String,

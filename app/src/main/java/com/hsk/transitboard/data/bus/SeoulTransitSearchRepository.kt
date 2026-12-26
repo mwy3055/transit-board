@@ -7,6 +7,10 @@ import io.ktor.client.statement.bodyAsText
 import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.w3c.dom.Element
 
 class SeoulTransitSearchRepository(
@@ -39,8 +43,49 @@ class SeoulTransitSearchRepository(
             endpoint = "busRouteInfo/getStaionByRoute",
             parameters = mapOf("busRouteId" to busRouteId),
         ).mapNotNull { item -> item.toStopCandidate() }
-            .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
+            .inRouteOrder()
     }
+
+    @Volatile private var useArrivalPositions = false
+
+    override suspend fun getRoutePositions(route: TransitRouteCandidate): List<RouteBusPosition>? {
+        val routeId = route.route.providerIds.seoulBusRouteId?.takeIf(String::isNotBlank) ?: return null
+        val params = mapOf("busRouteId" to routeId)
+        if (useArrivalPositions) return arrivalPositions(params)
+        val items = try {
+            requestItems("buspos/getBusPosByRtid", params)
+        } catch (failure: BusStopDataException) {
+            // Position and arrival feeds require separate subscriptions. Avoid polling
+            // a rejected position endpoint again during the same session.
+            if ((failure.reason as? BusStopDataException.Reason.ApiRejected)?.code != "7") throw failure
+            useArrivalPositions = true
+            return arrivalPositions(params)
+        }
+        return items.filterNot { it.text("isrunyn") in listOf("0", "N") }.map { item ->
+            val stopped = when (item.text("stopFlag")) {
+                "1" -> true
+                "0" -> false
+                else -> null
+            }
+            RouteBusPosition(
+                order = item.text("sectOrd")?.toIntOrNull(),
+                vehicleId = item.text("vehId")?.takeUnless { it == "0" } ?: item.text("plainNo"),
+                sectionId = item.text("sectionId")?.takeUnless { it == "0" },
+                stopId = item.text("nextStId")?.takeIf { stopped == false && it != "0" },
+                atStop = stopped,
+            )
+        }
+    }
+
+    private suspend fun arrivalPositions(params: Map<String, String>): List<RouteBusPosition> =
+        requestItems("arrive/getArrInfoByRouteAll", params).flatMap { row ->
+            (1..2).mapNotNull { index ->
+                val id = row.text("vehId$index")?.takeUnless { it == "0" } ?: return@mapNotNull null
+                val order = row.text("sectOrd$index")?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                row.arrivalMessage("arrmsg$index") ?: return@mapNotNull null
+                RouteBusPosition(order, id, fromArrival = true)
+            }
+        }.distinctBy { it.vehicleId }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> {
         return getRouteOptionsForStop(stop).map { option -> option.route }
@@ -89,7 +134,10 @@ class SeoulTransitSearchRepository(
         ).mapNotNull { item -> item.toStopCandidateFromStationName() }
             .distinctBy { it.stop.providerIds.seoulArsId ?: it.stop.displayId }
 
-        return stops.withDirectionHintsForDuplicateNames()
+        // Hints are optional. Broad names can return dozens of duplicate stops.
+        return withContext(Dispatchers.IO) {
+            withTimeoutOrNull(2_000) { stops.withDirectionHintsForDuplicateNames() } ?: stops
+        }
     }
 
     private suspend fun requestItems(
@@ -154,12 +202,17 @@ class SeoulTransitSearchRepository(
         val hintsByStopKey = duplicateGroups.values
             .flatten()
             .distinctBy { it.stop.directionHintStopKey() }
+            .take(6)
             .associate { stop ->
-                val hints = runCatching {
+                val hints = try {
                     val arsId = stop.stop.providerIds.seoulArsId
                         ?: stop.stop.displayId
                     fetchDirectionHints(arsId)
-                }.getOrDefault(emptyList())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
 
                 stop.stop.directionHintStopKey() to hints
             }
@@ -278,6 +331,11 @@ class SeoulTransitSearchRepository(
             stationId = stationId,
             name = name,
             stopLocation = toStopLocation(),
+        ).copy(
+            routeOrder = text("seq")?.toIntOrNull(),
+            sectionId = text("section")?.takeUnless { it == "0" },
+            direction = text("direction"),
+            isTurnaround = text("transYn") == "Y" || (stationId != null && stationId == text("trnstnid")),
         )
     }
 

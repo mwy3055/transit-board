@@ -6,6 +6,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -40,7 +41,13 @@ class TagoTransitSearchRepository(
 
         return TransitSearchResults(
             routes = cities.flatMap { city ->
-                runCatching { searchRoutes(city, query) }.getOrDefault(emptyList())
+                try {
+                    searchRoutes(city, query)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }.distinctBy { it.route.providerIds.tagoRouteId ?: it.route.routeNumber.value },
             stops = emptyList(),
         )
@@ -61,7 +68,15 @@ class TagoTransitSearchRepository(
                 "pageNo" to "1",
             ),
         ).mapNotNull { item -> item.toStopCandidate(route.city) }
-            .distinctBy { it.stop.providerIds.tagoNodeId ?: it.stop.displayId }
+            .inRouteOrder()
+    }
+
+    private val positionSource by lazy { TagoBusStopDataStore(serviceKey, httpClient, baseUrl) }
+
+    override suspend fun getRoutePositions(route: TransitRouteCandidate): List<RouteBusPosition>? {
+        val cityCode = route.city.providerIds.tagoCityCode?.takeIf(String::isNotBlank) ?: return null
+        val routeId = route.route.providerIds.tagoRouteId?.takeIf(String::isNotBlank) ?: return null
+        return positionSource.routePositions(cityCode, routeId)
     }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> =
@@ -166,6 +181,7 @@ class TagoTransitSearchRepository(
         val nodeId = text("nodeid") ?: return null
         return TransitStopCandidate(
             city = city,
+            routeOrder = text("nodeord")?.toIntOrNull(),
             stop = TransitStopRef(
                 displayId = nodeId,
                 displayName = text("nodenm"),

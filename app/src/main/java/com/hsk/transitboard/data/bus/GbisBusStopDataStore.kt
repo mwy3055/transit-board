@@ -141,6 +141,11 @@ class GbisBusStopDataStore(
             )
     }
 
+    internal suspend fun routePositions(routeId: String): List<RouteBusPosition> =
+        fetchBusLocations(routeId).map {
+            RouteBusPosition(it.stationOrder, it.vehicleId ?: it.plateNumber, stopId = it.stationId)
+        }
+
     private suspend fun fetchBusLocations(routeId: String): List<GbisBusLocation> =
         requestItems(
             endpoint = "buslocationservice/v2/getBusLocationListv2",

@@ -1,9 +1,12 @@
 package com.hsk.transitboard.data.bus
 
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 class CompositeTransitSearchRepository(
@@ -16,17 +19,18 @@ class CompositeTransitSearchRepository(
         require(supplementalTimeoutMillis > 0) { "supplementalTimeoutMillis must be greater than 0." }
     }
 
+    private val enrichmentSlots = Semaphore(4)
+
     override suspend fun search(input: String): TransitSearchResults = coroutineScope {
-        val primaryResults = primary.search(input)
-        val enrichedPrimaryRoutesDeferred = primaryResults.routes.map { route ->
-            async { enrichRoute(route) }
-        }
         val supplementalRoutesDeferred = listOfNotNull(gyeonggiRepository, incheonRepository)
             .map { repository ->
                 async { repository.searchRoutesSafely(input) }
             }
 
-        val enrichedPrimaryRoutes = enrichedPrimaryRoutesDeferred.awaitAll()
+        val primaryResults = primary.search(input)
+        val enrichedPrimaryRoutes = primaryResults.routes.map { route ->
+            async { enrichRoute(route) }
+        }.awaitAll()
         val primaryRouteKeys = enrichedPrimaryRoutes.map { route -> route.routeNumberKey() }.toSet()
         val supplementalRoutes = supplementalRoutesDeferred.awaitAll()
             .flatten()
@@ -41,26 +45,29 @@ class CompositeTransitSearchRepository(
     }
 
     override suspend fun getStopsForRoute(route: TransitRouteCandidate): List<TransitStopCandidate> =
+        routeSource(route)?.getStopsForRoute(route).orEmpty()
+
+    override suspend fun getRoutePositions(route: TransitRouteCandidate): List<RouteBusPosition>? =
+        routeSource(route)?.getRoutePositions(route)
+
+    // Enriched routes may carry several IDs. Orders must come from the same feed as the stops.
+    private fun routeSource(route: TransitRouteCandidate): TransitSearchRepository? = with(route.route.providerIds) {
         when {
-            route.route.providerIds.seoulBusRouteId.hasText() ->
-                primary.getStopsForRoute(route)
-
-            route.route.providerIds.gbisRouteId.hasText() ->
-                gyeonggiRepository?.getStopsForRoute(route).orEmpty()
-
-            route.route.providerIds.tagoRouteId.hasText() ->
-                incheonRepository?.getStopsForRoute(route).orEmpty()
-
-            else -> primary.getStopsForRoute(route)
+            seoulBusRouteId.hasText() -> primary
+            gbisRouteId.hasText() -> gyeonggiRepository
+            tagoRouteId.hasText() -> incheonRepository
+            else -> primary
         }
+    }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> =
         getRouteOptionsForStop(stop).map { option -> option.route }
 
-    override suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> =
+    override suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> = coroutineScope {
         primary.getRouteOptionsForStop(stop).map { option ->
-            option.copy(route = enrichRoute(option.route))
-        }
+            async { option.copy(route = enrichRoute(option.route)) }
+        }.awaitAll()
+    }
 
     private suspend fun enrichRoute(route: TransitRouteCandidate): TransitRouteCandidate {
         val routeType = route.route.routeType ?: return route
@@ -74,11 +81,17 @@ class CompositeTransitSearchRepository(
             else -> null
         } ?: return route
 
-        val regionalMatch = runCatching {
+        val regionalMatch = try {
             withTimeoutOrNull(supplementalTimeoutMillis) {
-                repository.search(route.routeNumberKey()).routes.bestMatchFor(route)
+                enrichmentSlots.withPermit {
+                    repository.search(route.routeNumberKey()).routes.bestMatchFor(route)
+                }
             }
-        }.getOrNull() ?: return route
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return route
 
         return route.copy(
             route = route.route.copy(
@@ -89,11 +102,15 @@ class CompositeTransitSearchRepository(
     }
 
     private suspend fun TransitSearchRepository.searchRoutesSafely(input: String): List<TransitRouteCandidate> =
-        runCatching {
+        try {
             withTimeoutOrNull(supplementalTimeoutMillis) {
                 search(input).routes
             }.orEmpty()
-        }.getOrDefault(emptyList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
 
     private fun List<TransitRouteCandidate>.bestMatchFor(
         route: TransitRouteCandidate,

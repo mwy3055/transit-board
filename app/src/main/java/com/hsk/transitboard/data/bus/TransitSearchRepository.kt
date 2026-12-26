@@ -3,6 +3,8 @@ package com.hsk.transitboard.data.bus
 interface TransitSearchRepository {
     suspend fun search(input: String): TransitSearchResults
     suspend fun getStopsForRoute(route: TransitRouteCandidate): List<TransitStopCandidate>
+    // null means this source does not offer a location feed. An empty list is a valid response.
+    suspend fun getRoutePositions(route: TransitRouteCandidate): List<RouteBusPosition>? = null
     suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate>
     suspend fun getRouteOptionsForStop(stop: TransitStopCandidate): List<TransitRouteAtStop> =
         getRoutesForStop(stop).map { route -> TransitRouteAtStop(route = route) }
@@ -57,10 +59,23 @@ data class TransitStopCandidate(
     val stop: TransitStopRef,
     val directionHints: List<TransitStopDirectionHint> = emptyList(),
     val stopLocation: GeoCoordinate? = null,
+    val routeOrder: Int? = null,
+    val sectionId: String? = null,
+    val direction: String? = null,
+    val isTurnaround: Boolean = false,
 ) {
     val displayName: String
         get() = stop.displayName ?: stop.displayId
 }
+
+data class RouteBusPosition(
+    val order: Int?,
+    val vehicleId: String?,
+    val stopId: String? = null,
+    val sectionId: String? = null,
+    val atStop: Boolean? = null,
+    val fromArrival: Boolean = false,
+)
 
 data class TransitRouteStopPair(
     val stopCity: TransitCity,
