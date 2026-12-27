@@ -21,7 +21,7 @@ Use preconfigured labels; do not create or modify the label schema automatically
 | --- | --- |
 | `codex:queued` | Eligible for selection after approval is verified |
 | `codex:running` | Claimed by a worker; may require recovery |
-| `codex:review` | PR exists; see its actual checks for pending/pass/fail |
+| `codex:review` | The worker verified an open PR marked Ready for review. Check CI separately. |
 | `codex:blocked` | Needs human attention or explicit requeue |
 
 Optional priority labels: `priority:high`, `priority:normal`, `priority:low`. Unlabeled priority is normal. Select highest priority first, then oldest creation time, then lowest Issue number. An Issue must be open and have exactly one queue state; conflicting labels require reconciliation.
@@ -34,7 +34,8 @@ Only select an Issue whose current scope was explicitly approved by the user or 
 2. Inspect all relevant open queue Issues and linked PRs, including closed/merged PRs when recovering. Follow pagination; do not assume an incomplete result is the whole queue.
 3. If a running claim exists, reconcile only that Issue if its outcome can be verified (for example, an existing matching PR); otherwise report the claim and stop. Never steal a claim solely because it is old. Flag claims older than 12 hours for manual review; do not clear them automatically. If conflicting states or an ambiguous previous write exist, resolve or report them before selecting new work.
 4. For worker-owned review PRs, inspect available CI status for the current head SHA. Report pending, passed, failed, skipped/missing or unavailable checks accurately. If a previous PR is closed unmerged or CI has failed, flag it for maintainer disposition; do not work around it, merge it, or silently requeue. Keep independent queued Issues eligible only when their dependencies are satisfied and no active claim or unresolved state conflict remains.
-5. If no eligible Issue exists, return a brief no-op result. If a capability, approval, quota or environment required to proceed is missing, stop without guessing or trying alternative credentials.
+5. For an open worker-owned draft linked to a `codex:running` or `codex:review` Issue, verify the original claim, approval, PR history and check results for the current head SHA. If ready, resume section 4 at step 3 for that PR only. If ownership or readiness is uncertain, leave the draft unchanged and report why.
+6. If no eligible Issue exists, return a brief no-op result. If a capability, approval, quota or environment required to proceed is missing, stop without guessing or trying alternative credentials.
 
 ## 2. Select and claim one Issue
 
@@ -53,16 +54,22 @@ Only select an Issue whose current scope was explicitly approved by the user or 
 
 ## 4. Deliver a PR
 
-1. Re-read the claim and Issue scope before publishing. Verify the staged diff contains no unrelated files, credentials, private information or generated artifacts that should not be committed. Check whether push/PR could trigger deployment; stop if that would exceed authorization.
-2. Commit using the established authorized identity and push only the isolated branch. Do not modify the default branch. Create at most one PR linked to the Issue (prefer draft; if required CI cannot start on drafts, report the limitation or use a non-draft PR only if authorized). Reuse an already verified matching PR rather than create another.
-3. In the PR, record scope, summary, base/head SHA, commands and results, unrun checks, known limitations and Issue reference. Do not copy sensitive log contents. Treat asynchronous CI checks as pending until they finish for the current head SHA.
-4. Verify the PR URL and remote branch/head. Record the PR link in the Issue claim record or a new status comment. Add `codex:review` before removing `codex:running`. Confirm final state. Never mark the Issue resolved solely because a PR exists; leave merge, closure and release to the maintainer.
-5. Report and end the run. Do not select a second Issue.
+A change is ready for review when the approved scope is complete and required local checks have passed for the current revision. For incomplete work or failed required checks, follow section 5. Pending CI and unavailable optional checks do not delay review. Report asynchronous CI checks as pending until they finish for the current head SHA.
+
+Before pushing, opening a PR or marking it ready, stop if the action could trigger a deployment beyond the granted authorization.
+
+1. Re-read the claim and Issue scope before publishing. Verify the staged diff contains no unrelated files, credentials, private information or generated artifacts that should not be committed.
+2. Commit using the established authorized identity and push only the isolated branch. Do not modify the default branch.
+3. As soon as the change is ready, reuse the verified matching PR or open one linked PR directly as **Ready for review** (`draft: false`). Never create a duplicate. Include the scope, summary, base/head SHA, commands and results, unrun checks, known limitations and Issue reference. Omit sensitive log contents.
+4. If GitHub shows a worker-owned draft, confirm the tested head SHA and immediately mark that same PR **Ready for review**. Never override a maintainer's decision to keep or return a PR to draft.
+5. Re-fetch the PR from GitHub. Verify its URL, base and head branches, tested head SHA, `state: open` and `draft: false`. If verification fails, stop and follow section 5.
+6. Record the PR link in the Issue claim record or a new status comment. Only after verifying readiness, add `codex:review` before removing `codex:running`. Skip completed updates during recovery. Confirm the final state. Keep the Issue open and leave merge, closure and release to the maintainer.
+7. Report and end the run. Do not select a second Issue.
 
 ## 5. Failure and recovery
 
 - If implementation or a required check fails, permissions or approval are missing, or execution cannot continue, preserve safe, authorized work without publishing incomplete code unless explicitly allowed. If the claim is still owned by this worker and writes are permitted, record the reason and completed steps plus any valid branch/PR link, add `codex:blocked`, then remove `codex:running`. Verify the state. Do not expose secrets or personal information.
-- If a verified PR already exists but status updates failed, report partial success; reconcile that PR on a later invocation rather than create a duplicate.
+- If a PR exists but the readiness transition or Issue update failed, report its link and actual state as partial success. Do not add `codex:review` for an unverified or draft PR. Reconcile the same PR on a later invocation.
 - If quota exhaustion, interruption or permission loss prevents cleanup, the claim may remain running. Report the actual known state when possible. A later run must inspect the visible GitHub state and request manual resolution if ownership or completion is uncertain.
 - Do not automatically retry blocked Issues. A maintainer must explicitly resolve the blocker and requeue the Issue once its current scope is approved.
 - The skill provides a best-effort workflow, not the scheduler or a distributed lock. It cannot guarantee six-hour execution, quota availability, cloud persistence, GitHub permissions, CI execution, or exactly-once behavior across overlapping workers.
@@ -81,7 +88,7 @@ Return a concise result for each invocation:
 
 - Repository and selected Issue (or no eligible Issue)
 - Outcome: no-op / blocked / PR prepared / reconciliation needed
-- Branch, base/head SHA and Issue/PR links, if verified
+- Branch, base/head SHA, Issue/PR links and review readiness (Ready for review, Draft or unverified), when applicable
 - Build/test results, including skipped/unavailable checks
 - CI state for the verified head SHA (if available)
 - Issue state and any next action requiring maintainer approval
