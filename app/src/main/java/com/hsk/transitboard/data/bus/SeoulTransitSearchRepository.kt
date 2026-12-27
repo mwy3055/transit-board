@@ -73,8 +73,17 @@ class SeoulTransitSearchRepository(
                 sectionId = item.text("sectionId")?.takeUnless { it == "0" },
                 stopId = item.text("nextStId")?.takeIf { stopped == false && it != "0" },
                 atStop = stopped,
+                sectionProgress = item.sectionProgress(),
+                vehicleLocation = item.toGeoCoordinate(),
             )
         }
+    }
+
+    private fun Element.sectionProgress(): Double? {
+        val length = text("fullSectDist")?.toDoubleOrNull() ?: return null
+        val offset = text("sectDist")?.toDoubleOrNull() ?: return null
+        if (!length.isFinite() || length <= 0 || offset !in 0.0..length) return null
+        return offset / length
     }
 
     private suspend fun arrivalPositions(params: Map<String, String>): List<RouteBusPosition> =
@@ -330,7 +339,7 @@ class SeoulTransitSearchRepository(
             arsId = arsId,
             stationId = stationId,
             name = name,
-            stopLocation = toStopLocation(),
+            stopLocation = toGeoCoordinate(),
         ).copy(
             routeOrder = text("seq")?.toIntOrNull(),
             sectionId = text("section")?.takeUnless { it == "0" },
@@ -347,7 +356,7 @@ class SeoulTransitSearchRepository(
             arsId = arsId,
             stationId = stationId,
             name = name,
-            stopLocation = toStopLocation(),
+            stopLocation = toGeoCoordinate(),
         )
     }
 
@@ -359,7 +368,7 @@ class SeoulTransitSearchRepository(
             arsId = arsId,
             stationId = stationId,
             name = name,
-            stopLocation = toStopLocation(),
+            stopLocation = toGeoCoordinate(),
         )
     }
 
@@ -405,7 +414,7 @@ class SeoulTransitSearchRepository(
             stopLocation = stopLocation,
         )
 
-    private fun Element.toStopLocation(): GeoCoordinate? =
+    private fun Element.toGeoCoordinate(): GeoCoordinate? =
         geoCoordinateOrNull(
             latitude = text("gpsY")?.toDoubleOrNull(),
             longitude = text("gpsX")?.toDoubleOrNull(),

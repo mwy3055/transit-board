@@ -75,6 +75,9 @@ data class RouteBusPosition(
     val sectionId: String? = null,
     val atStop: Boolean? = null,
     val fromArrival: Boolean = false,
+    // Fraction travelled along the section ending at the matched stop.
+    val sectionProgress: Double? = null,
+    val vehicleLocation: GeoCoordinate? = null,
 )
 
 data class TransitRouteStopPair(

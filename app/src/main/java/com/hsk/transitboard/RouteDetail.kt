@@ -5,8 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -14,21 +19,28 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.hsk.transitboard.data.bus.RouteMarker
+import com.hsk.transitboard.data.bus.RoutePoint
 import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import com.hsk.transitboard.data.bus.TransitRouteCandidate
 import com.hsk.transitboard.data.bus.TransitSearchRepository
@@ -37,6 +49,7 @@ import com.hsk.transitboard.data.bus.routeMarkers
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +59,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class BusLocations(
-    val markers: Map<Int, RouteMarker> = emptyMap(),
+    val markers: Map<RoutePoint, RouteMarker> = emptyMap(),
     val status: String = "위치 확인 중",
     val refreshing: Boolean = false,
     val supported: Boolean = true,
@@ -187,7 +200,9 @@ private fun RouteTimeline(
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (anchor - 1).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val line = resolveRouteBadgeColors(route.route).container
+    val colors = resolveRouteBadgeColors(route.route)
+    val line = colors.container
+    val markers = locations.markers
     var query by rememberSaveable { mutableStateOf("") }
     var cursor by rememberSaveable(query) { mutableIntStateOf(0) }
     val matches = remember(stops, query) { stops.findStops(query) }
@@ -224,16 +239,15 @@ private fun RouteTimeline(
         }
     } else {
         val turn = stops.indexOfFirst { it.isTurnaround }
-        val markers = locations.markers
         Row(Modifier.fillMaxWidth().background(SearchLight).heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (markers.isNotEmpty()) {
                 TextButton(
                     onClick = {
                         val next = markers.keys.firstOrNull {
-                            list.canScrollForward && it > list.firstVisibleItemIndex
+                            list.canScrollForward && it.index > list.firstVisibleItemIndex
                         } ?: markers.keys.first()
-                        jump(next)
+                        jump(next.index)
                     },
                     contentPadding = PaddingValues(horizontal = 4.dp),
                 ) {
@@ -261,57 +275,63 @@ private fun RouteTimeline(
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = list) {
-        itemsIndexed(stops) { index, stop ->
-            val marker = locations.markers[index]
-            val highlighted = if (finding) index == match else index == anchor
-            val selectable = !stop.stop.providerIds.seoulArsId.isNullOrBlank()
-            val tag = when {
-                stop.isTurnaround -> "회차"
-                index == 0 -> "기점"
-                index == stops.lastIndex -> "종점"
-                else -> null
-            }
-            val hint = listOfNotNull(tag, stop.stop.displayId, stop.direction?.let { "${it.removeSuffix("방면").trim()} 방면" })
-                .joinToString(" · ")
-            Row(
-                Modifier.fillMaxWidth().background(if (highlighted) SearchTint else Color.White)
-                    .drawBehind {
-                        val x = 32.dp.toPx()
-                        val y = size.height / 2
-                        drawLine(line, Offset(x, if (index == 0) y else 0f),
-                            Offset(x, if (index == stops.lastIndex) y else size.height), strokeWidth = 4.dp.toPx())
-                        drawCircle(line, (if (tag != null) 9.dp else 7.dp).toPx(), Offset(x, y))
-                        drawCircle(Color.White, 4.dp.toPx(), Offset(x, y))
-                    }
-                    .padding(end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1f)
-                    .then(if (selectable) Modifier.clickable(onClickLabel = "정류장 도착 정보") { open(SearchPage.Stop(stop)) } else Modifier)
-                    .heightIn(min = 70.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) {
-                        if (marker != null) BusMarker(marker, route)
-                    }
-                    Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(highlight(stop.displayName, if (finding) query.trim() else ""),
-                            fontWeight = if (highlighted || marker != null) FontWeight.Bold else FontWeight.Medium,
-                            color = if (highlighted) SearchBlue else SearchInk)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (marker != null) {
-                                Text(marker.label, color = SearchBlue, fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.bodySmall)
-                                Spacer(Modifier.width(7.dp))
-                            }
-                            Text(highlight(hint, if (finding) query.trim() else ""), color = SearchMuted,
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (selectable) Chevron()
+    val heights = remember(stops) { IntArray(stops.size) }
+    val term = if (finding) query.trim() else ""
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list) {
+            itemsIndexed(stops) { index, stop ->
+                val marker = markers[RoutePoint(index)]
+                val highlighted = if (finding) index == match else index == anchor
+                val selectable = !stop.stop.providerIds.seoulArsId.isNullOrBlank()
+                val tag = when {
+                    stop.isTurnaround -> "회차"
+                    index == 0 -> "기점"
+                    index == stops.lastIndex -> "종점"
+                    else -> null
                 }
-                SaveStar(stop.pairWith(route), savedPairs, toggle)
+                val hint = listOfNotNull(tag, stop.stop.displayId, stop.direction?.let { "${it.removeSuffix("방면").trim()} 방면" })
+                    .joinToString(" · ")
+                Row(
+                    Modifier.fillMaxWidth().onSizeChanged { heights[index] = it.height }
+                        .background(if (highlighted) SearchTint else Color.White)
+                        .drawBehind {
+                            val x = (railWidth / 2).toPx()
+                            val y = size.height / 2
+                            drawLine(line, Offset(x, if (index == 0) y else 0f),
+                                Offset(x, if (index == stops.lastIndex) y else size.height), strokeWidth = 4.dp.toPx())
+                            drawCircle(line, (if (tag != null) 9.dp else 7.dp).toPx(), Offset(x, y))
+                            drawCircle(Color.White, 4.dp.toPx(), Offset(x, y))
+                        }
+                        .padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(Modifier.weight(1f)
+                        .then(if (selectable) Modifier.clickable(onClickLabel = "정류장 도착 정보") { open(SearchPage.Stop(stop)) } else Modifier)
+                        .heightIn(min = stopRowMinHeight),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(railWidth))
+                        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(highlight(stop.displayName, term),
+                                fontWeight = if (highlighted || marker != null) FontWeight.Bold else FontWeight.Medium,
+                                color = if (highlighted) SearchBlue else SearchInk)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (marker != null) {
+                                    Text(marker.label, color = SearchBlue, fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Spacer(Modifier.width(7.dp))
+                                }
+                                Text(highlight(hint, term), color = SearchMuted,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (selectable) Chevron()
+                    }
+                    SaveStar(stop.pairWith(route), savedPairs, toggle)
+                }
             }
+        }
+        if (markers.isNotEmpty()) {
+            BusMarkers(list, stops, heights, markers, colors, Modifier.matchParentSize())
         }
     }
 }
@@ -323,14 +343,117 @@ private val RouteMarker.label: String
         null -> "근처"
     }
 
+// The list may have scrolled either end of a section just out of view. Use its
+// last measured height, or the visible neighbour's height on a direct jump.
+internal fun RoutePoint.centerY(visible: List<LazyListItemInfo>, heights: IntArray): Float? {
+    val start = visible.firstOrNull { it.index == index }
+    if (fraction == 0f) return start?.let { it.offset + it.size / 2f }
+    val end = visible.firstOrNull { it.index == index + 1 }
+    val boundary = end?.offset ?: start?.let { it.offset + it.size } ?: return null
+    val before = start?.size ?: heights[index].takeIf { it > 0 } ?: end?.size ?: return null
+    val after = end?.size ?: heights[index + 1].takeIf { it > 0 } ?: before
+    val startY = boundary - before / 2f
+    val endY = boundary + after / 2f
+    return startY + (endY - startY) * fraction
+}
+
+private val stopRowMinHeight = 70.dp
+private val railWidth = 64.dp
+
+internal data class MarkerSlot(val centerX: Dp, val size: Dp, val pointer: Boolean = false)
+
+// Use the shortest possible row to reserve room before scrolling. Only a group
+// of neighbouring badges that could overlap has to share the width of the rail.
+internal fun markerSlots(points: List<RoutePoint>): List<MarkerSlot> = buildList {
+    fun overlap(a: RoutePoint, b: RoutePoint): Boolean {
+        val distance = (b.index - a.index) + b.fraction - a.fraction
+        return stopRowMinHeight * distance < 30.dp
+    }
+
+    var first = 0
+    while (first < points.size) {
+        var end = first + 1
+        var earliestOverlap = first
+        var columns = 1
+        while (end < points.size && overlap(points[end - 1], points[end])) {
+            while (!overlap(points[earliestOverlap], points[end])) earliestOverlap++
+            columns = maxOf(columns, end - earliestOverlap + 1)
+            end++
+        }
+        val width = railWidth / columns
+        for (i in first until end) {
+            val column = (i - first) % columns
+            val slot = when {
+                columns == 1 && points[i].fraction == 0f -> MarkerSlot(railWidth / 2, 28.dp)
+                columns <= 2 -> MarkerSlot(if (column == 0) 16.dp else 48.dp, 24.dp, pointer = true)
+                else -> MarkerSlot(width * (column + .5f), width * .85f)
+            }
+            add(slot)
+        }
+        first = end
+    }
+}
+
 @Composable
-private fun BusMarker(marker: RouteMarker, route: TransitRouteCandidate) {
-    val colors = resolveRouteBadgeColors(route.route)
-    Row(Modifier.background(colors.container, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-        .padding(5.dp).semantics { contentDescription = "버스 ${marker.count}대" },
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.DirectionsBus, null, Modifier.size(20.dp), tint = colors.content)
-        if (marker.count > 1) Text(marker.count.toString(), color = colors.content, fontSize = 12.sp,
-            fontWeight = FontWeight.Bold)
+private fun BusMarkers(
+    list: LazyListState,
+    stops: List<TransitStopCandidate>,
+    heights: IntArray,
+    markers: Map<RoutePoint, RouteMarker>,
+    colors: RouteBadgeColors,
+    modifier: Modifier,
+) {
+    val points = remember(markers) { markers.keys.toList() }
+    val slots = remember(points) { markerSlots(points) }
+    Layout(
+        modifier = modifier.clipToBounds(),
+        content = {
+            points.forEachIndexed { i, point ->
+                val marker = markers.getValue(point)
+                val start = stops[point.index].displayName
+                val location = if (point.fraction == 0f) "$start ${marker.label}" else {
+                    val end = stops[point.index + 1].displayName
+                    "${start}에서 $end 방면, 구간 약 ${(point.fraction * 100).roundToInt()}% 지점"
+                }
+                BusBadge(slots[i], marker.count, location, colors)
+            }
+        },
+    ) { measurables, constraints ->
+        val badges = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Read scroll offsets only during placement. All badges share one clipped
+            // layer so the following row cannot paint over a vehicle between stops.
+            val visible = list.layoutInfo.visibleItemsInfo
+            badges.forEachIndexed { i, badge ->
+                val y = points[i].centerY(visible, heights) ?: return@forEachIndexed
+                badge.placeRelative(slots[i].centerX.roundToPx() - badge.width / 2, (y - badge.height / 2f).roundToInt())
+            }
+        }
+    }
+}
+
+@Composable
+private fun BusBadge(slot: MarkerSlot, count: Int, location: String, colors: RouteBadgeColors) {
+    Box(
+        Modifier.size(slot.size)
+            .background(colors.container, RoundedCornerShape(30))
+            .clearAndSetSemantics { contentDescription = "버스 ${count}대, $location" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (slot.pointer) {
+            val offset = if (slot.centerX < railWidth / 2) 11.dp else (-11).dp
+            Box(Modifier.offset(x = offset).size(7.dp).rotate(45f).background(colors.container))
+        }
+        if (count == 1) {
+            Icon(Icons.Default.DirectionsBus, null, Modifier.fillMaxSize(.75f), tint = colors.content)
+        } else {
+            BasicText(
+                "${count}대",
+                modifier = Modifier.padding(horizontal = 1.dp),
+                style = TextStyle(color = colors.content, fontWeight = FontWeight.Bold),
+                autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = 12.sp),
+                maxLines = 1,
+            )
+        }
     }
 }
