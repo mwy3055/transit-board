@@ -1,0 +1,98 @@
+name: Sync issue-worker reviews
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  pull-requests: read
+  issues: write
+
+jobs:
+  sync:
+    if: >-
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency: issue-worker-close-${{ github.event.number }}
+    steps:
+      # Use the base workflow and GitHub API only. Never check out or execute PR code.
+      - name: Update linked review issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          def api(*args):
+              return json.loads(subprocess.check_output(["gh", "api", *args]))
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          repo = os.environ["GITHUB_REPOSITORY"]
+          owner, name = repo.split("/")
+          query = """
+          query($owner: String!, $name: String!, $number: Int!) {
+            repository(owner: $owner, name: $name) {
+              id
+              pullRequest(number: $number) {
+                state closedAt baseRefName headRefName body
+                headRepository { id }
+                closingIssuesReferences(first: 100) {
+                  nodes { number repository { id } }
+                  pageInfo { hasNextPage }
+                }
+              }
+            }
+          }
+          """
+          data = api("graphql", "-f", f"query={query}", "-f", f"owner={owner}",
+                     "-f", f"name={name}", "-F", f"number={event['number']}")["data"]["repository"]
+          pr = data["pullRequest"]
+          # A rerun must not act on a reopened PR or a later closure.
+          if (pr["state"] not in ("MERGED", "CLOSED")
+                  or pr["closedAt"] != event["pull_request"]["closed_at"]
+                  or pr["baseRefName"] != event["repository"]["default_branch"]
+                  or (pr["headRepository"] or {}).get("id") != data["id"]):
+              raise SystemExit(0)
+
+          links = pr["closingIssuesReferences"]
+          if links["pageInfo"]["hasNextPage"]:
+              raise RuntimeError("Too many linked issues to process safely")
+          numbers = {i["number"] for i in links["nodes"] if i["repository"]["id"] == data["id"]}
+          if not links["nodes"]:
+              # Older worker PRs used a plain reference on the first line.
+              branch = re.fullmatch(r"codex/issue-([1-9][0-9]*)", pr["headRefName"])
+              first = (pr["body"] or "").partition("\n")[0].strip()
+              if branch and re.fullmatch(rf"(?:관련 이슈 #{branch[1]}(?: · .*)?|Closes #{branch[1]})", first):
+                  numbers.add(int(branch[1]))
+
+          merged = pr["state"] == "MERGED"
+          target = "codex:done" if merged else "codex:blocked"
+          other_states = {"codex:queued", "codex:running", "codex:blocked", "codex:done"} - {target}
+          for number in sorted(numbers):
+              path = f"repos/{repo}/issues/{number}"
+              issue = api(path)
+              labels = {label["name"] for label in issue["labels"]}
+              if "pull_request" in issue or "codex:review" not in labels or labels & other_states:
+                  continue
+              if merged:
+                  if issue["state_reason"] in ("reopened", "not_planned", "duplicate"):
+                      continue
+                  if issue["state"] == "open":
+                      closed = api("-X", "PATCH", path, "-f", "state=closed", "-f", "state_reason=completed")
+                      if closed["state"] != "closed" or closed["state_reason"] != "completed":
+                          raise RuntimeError(f"Could not confirm completion of issue #{number}")
+              elif issue["state"] != "open":
+                  continue
+
+              # Preserve unrelated labels and allow a retry after a partial transition.
+              if target not in labels:
+                  updated = api("-X", "POST", f"{path}/labels", "-f", f"labels[]={target}")
+                  if not any(label["name"] == target for label in updated):
+                      raise RuntimeError(f"Could not confirm {target} on issue #{number}")
+              api("-X", "DELETE", f"{path}/labels/codex:review")

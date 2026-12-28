@@ -23,7 +23,8 @@ Use preconfigured labels; do not create or modify the label schema automatically
 | `codex:queued` | Approved new work or an explicit request to recheck a linked PR |
 | `codex:running` | Active claim or interrupted work awaiting resumption |
 | `codex:review` | The worker verified an open PR marked Ready for review. Check CI separately. |
-| `codex:blocked` | Needs human attention or explicit requeue |
+| `codex:blocked` | Needs human attention or explicit requeue, including a PR closed without merging |
+| `codex:done` | Closed as completed after the linked PR was merged. Never select this state. |
 
 Each open queue Issue must have exactly one queue state outside a verified transition. Check partial label changes against the claim history. Apply this order every time you select an Issue.
 
@@ -39,7 +40,7 @@ For a fresh recheck, verify that a trusted maintainer moved the Issue back to `c
 1. Resolve repository, canonical remote and default branch from authorized tools. Confirm the checked-out repository matches. Read project rules and determine build/test commands. Confirm required labels exist. Check issue/PR read access and available write capabilities separately from Git fetch/push access; do not perform dummy writes to test permissions.
 2. Inspect every page of open queue Issues, claim records, checkpoints and linked PRs before selecting. Include closed and merged PRs during recovery. Check for a claim written just before a label change or an abrupt stop.
 3. For each unfinished claim, verify that the previous run ended, ownership is clear and the scope remains approved. Match the claim and any checkpoint against trusted execution history, branch and PR state. Recover verified interruptions even after a hard cutoff with no final checkpoint. Neither age nor a label alone proves interruption. Stop and report contention, uncertain ownership or unresolved writes. Flag unverified claims older than 12 hours for manual review.
-4. Inspect linked PRs and report CI for the current head SHA as pending, passed, failed, skipped, missing or unavailable. Exclude completed, cancelled, held and `codex:blocked` work from automatic resumption. Flag closed unmerged PRs and failed CI for maintainer action. Never retry or requeue them automatically. A verified requeue permits fixing an in-scope failure on the existing open PR.
+4. Inspect linked PRs and report CI for the current head SHA as pending, passed, failed, skipped, missing or unavailable. Exclude completed, cancelled, held, `codex:done` and `codex:blocked` work from automatic resumption. Flag closed unmerged PRs and failed CI for maintainer action. Never retry or requeue them automatically. A verified requeue permits fixing an in-scope failure on the existing open PR.
 5. Collect all eligible interruptions before choosing. If any exist, proceed to section 2 for the oldest interrupted Issue only, even if just the PR handoff remains. Finish that selection before considering another.
 6. Otherwise, when recovering a worker-owned draft on a `codex:running` or `codex:review` Issue, verify the original claim, approval, PR history and checks for the current head SHA. If ready, resume section 4 at step 3 for that PR only. If ownership or readiness is uncertain, leave the draft unchanged and report why.
 7. If no eligible Issue exists, return a brief no-op result. If a prerequisite is missing, stop without guessing or trying alternative credentials. For claimed work, follow section 5.
@@ -87,11 +88,19 @@ Before pushing, opening a PR or marking it ready, stop if the action could trigg
 
 1. Re-read the claim and Issue scope before publishing. Verify the staged diff contains no unrelated files, credentials, private information or generated artifacts that should not be committed.
 2. If files changed, commit using the established authorized identity and push only the isolated branch. Do not modify the default branch. For UI changes, verify that both image URLs in each pair load the intended screenshots for reviewers before opening, updating or promoting the PR.
-3. As soon as the change is ready, reuse the verified matching PR or open one linked PR directly as **Ready for review** (`draft: false`). Never create a duplicate. Include the scope, summary, base/head SHA, commands and results, unrun checks, known limitations, Issue reference and required screenshot pairs. Omit sensitive log contents.
+3. As soon as the change is ready, reuse the verified matching PR or open one linked PR directly as **Ready for review** (`draft: false`). Never create a duplicate. Include the scope, summary, base/head SHA, commands and results, unrun checks, known limitations, Issue reference and required screenshot pairs. For a new PR targeting the default branch, use `Closes #N` on the first line of the description, replacing `N` with the selected Issue number. Use a closing keyword only for that Issue. Omit sensitive log contents.
 4. If GitHub shows a worker-owned draft, confirm the tested head SHA and any required screenshot pairs, then immediately mark that same PR **Ready for review**. Never override a maintainer's decision to keep or return a PR to draft.
 5. Re-fetch the PR from GitHub. Verify its URL, base and head branches, tested head SHA, `state: open`, `draft: false` and the visibility of all required screenshots in the PR body. If verification fails, stop and follow section 5.
-6. Record the PR link in the Issue claim record or a new status comment. Only after verifying readiness, add `codex:review` before removing `codex:running`. Skip completed updates during recovery. Confirm the final state. Keep the Issue open and leave merge, closure and release to the maintainer.
+6. Record the PR link in the Issue claim record or a new status comment. Only after verifying readiness, add `codex:review` before removing `codex:running`. Skip completed updates during recovery. Confirm the final state. Keep the Issue open for review. Leave the PR decision and release to the maintainer.
 7. Report and end the run after delivery, including any improvement to an existing PR. Only the verified no-change path in section 2 continues selection.
+
+### After the maintainer closes a PR
+
+The `Sync issue-worker reviews` workflow handles same-repository PRs targeting the default branch. It uses GitHub's closing links. For older worker PRs without a link, the `codex/issue-N` branch and the first line (`관련 이슈 #N` or `Closes #N`) must identify the same Issue. Ordinary mentions do not count.
+
+- On merge, the workflow ensures the review Issue is closed as completed and replaces `codex:review` with `codex:done`.
+- On closure without a merge, it leaves the review Issue open and replaces `codex:review` with `codex:blocked`. A maintainer must decide how to proceed.
+- The workflow skips queued or running work. Report inconsistent states for maintainer review. Do not reopen, retry or requeue automatically.
 
 ## 5. Failure and recovery
 
