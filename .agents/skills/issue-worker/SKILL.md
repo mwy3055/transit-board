@@ -54,7 +54,7 @@ For a fresh recheck, verify that a trusted maintainer moved the Issue back to `c
 
 ### Recheck a requeued PR
 
-Compare the current PR diff, description, tests, CI and review evidence against the approved Issue and the latest default-branch instructions. Check UI screenshot pairs even for a PR already marked Ready for review. Verify existing results against the current head and run any missing required checks. Reconfirm the claim, PR and head SHA before writing. Stop on concurrent changes.
+Compare the current PR diff, description, tests, CI and review evidence against the approved Issue and the latest default-branch instructions. Check the problem and solution for missing or outdated context using section 4. Check UI screenshot pairs even for a PR already marked Ready for review. Verify existing results against the current head and run any missing required checks. Reconfirm the claim, PR and head SHA before writing. Stop on concurrent changes.
 
 - **An improvement is needed.** Complete the missing work under sections 3–4 on the same PR. Fix in-scope defects, fill test gaps or supply missing evidence such as Before/After screenshots. Preserve existing contributions. Updating only the description, screenshots or draft status also counts as work. Verify the result, return the Issue to `codex:review` and end the run.
 - **Verification or repair is blocked.** If a requirement cannot be checked or a gap cannot be fixed safely, follow section 5. Never report an unverified PR as complete.
@@ -88,11 +88,30 @@ Before pushing, opening a PR or marking it ready, stop if the action could trigg
 
 1. Re-read the claim and Issue scope before publishing. Verify the staged diff contains no unrelated files, credentials, private information or generated artifacts that should not be committed.
 2. If files changed, commit using the established authorized identity and push only the isolated branch. Do not modify the default branch. For UI changes, verify that both image URLs in each pair load the intended screenshots for reviewers before opening, updating or promoting the PR.
-3. As soon as the change is ready, reuse the verified matching PR or open one linked PR directly as **Ready for review** (`draft: false`). Never create a duplicate. Include the scope, summary, base/head SHA, commands and results, unrun checks, known limitations, Issue reference and required screenshot pairs. For a new PR targeting the default branch, use `Closes #N` on the first line of the description, replacing `N` with the selected Issue number. Use a closing keyword only for that Issue. Omit sensitive log contents.
+3. As soon as the change is ready, reuse the verified matching PR or open one linked PR directly as **Ready for review** (`draft: false`). Never create a duplicate. Include the scope, summary, base/head SHA, commands and results, unrun checks, known limitations, Issue reference and required screenshot pairs. For a new PR targeting the default branch, use `Closes #N` on the first line of the description, replacing `N` with the selected Issue number. Use a closing keyword only for that Issue. Follow the writing guidance below. Omit sensitive log contents.
 4. If GitHub shows a worker-owned draft, confirm the tested head SHA and any required screenshot pairs, then immediately mark that same PR **Ready for review**. Never override a maintainer's decision to keep or return a PR to draft.
 5. Re-fetch the PR from GitHub. Verify its URL, base and head branches, tested head SHA, `state: open`, `draft: false` and the visibility of all required screenshots in the PR body. If verification fails, stop and follow section 5.
 6. Record the PR link in the Issue claim record or a new status comment. Only after verifying readiness, add `codex:review` before removing `codex:running`. Skip completed updates during recovery. Confirm the final state. Keep the Issue open for review. Leave the PR decision and release to the maintainer.
 7. Report and end the run after delivery, including any improvement to an existing PR. Only the verified no-change path in section 2 continues selection.
+
+### PR 본문의 문제와 해결 방법
+
+새 PR에서는 첫 줄의 이슈 연결 문구 다음에 `## 문제`와 `## 해결 방법`을 차례로 씁니다. 이슈나 작업 대화를 읽지 않은 리뷰어도 변경 이유와 결과를 이해할 수 있도록 자연스러운 한국어 문장으로 설명합니다. 문장을 억지로 늘리지 말고, 구체적인 상황과 결과를 먼저 보여 줍니다.
+
+- **문제**에서는 문제가 발생하는 상황을 먼저 소개합니다. 기대한 동작과 실제 동작이 어떻게 달랐는지, 그로 인해 어떤 불편이 생겼는지 설명합니다. 원인을 확인했다면 왜 그런 현상이 생겼는지 연결해서 씁니다. 기능을 추가할 때는 기존 방식으로 하기 어려웠던 일을 구체적으로 짚습니다.
+- **해결 방법**에서는 무엇을 어떻게 바꿨는지, 왜 그 방법을 택했는지 설명합니다. 앞에서 든 상황에서 결과가 어떻게 달라지는지 보여 줍니다. 중요한 예외나 의도적으로 유지한 동작이 있다면 그 이유도 함께 적습니다.
+- 파일명이나 커밋 목록만 나열하거나 이슈 제목을 되풀이하지 않습니다. 확인하지 않은 원인이나 효과는 단정하지 않습니다. 검증 결과와 한계, 필요한 화면 비교는 본문 뒤에서 구분해 제시합니다.
+- 기존 PR을 다시 검토할 때는 이슈 연결 문구와 작성자의 설명을 존중하고, 빠진 맥락이나 현재 동작과 달라진 부분을 보완합니다. 이미 충분히 설명했다면 제목이나 표현만 맞추려고 다시 쓰지 않습니다.
+
+환승 경로에서 같은 공지가 두 번 표시되던 문제를 예로 들면 다음과 같습니다.
+
+> **문제**
+>
+> 2호선에서 4호선으로 갈아타는 경로를 조회하면 두 노선에 공통으로 적용되는 공지 한 건이 ‘지난 공지·제보’에 두 번 나타났습니다. 목록을 접어도 ‘2건’으로 표시돼 서로 다른 공지가 있는 것처럼 보였습니다. 앱이 각 구간에 해당하는 공지를 찾은 뒤 같은 공지도 구간마다 한 번씩 목록에 넣었기 때문입니다.
+>
+> **해결 방법**
+>
+> 2호선 운행이 정상화돼도 4호선 열차는 여전히 지연될 수 있습니다. 그래서 운행 상태는 계속 구간별로 판단하고, 화면에 목록을 표시할 때 원본과 운행 상태가 모두 같은 공지만 하나로 묶습니다. 이제 두 노선에 같은 공지가 적용되면 카드가 한 장만 보이고, 목록을 접었을 때도 ‘1건’으로 표시됩니다.
 
 ### After the maintainer closes a PR
 
