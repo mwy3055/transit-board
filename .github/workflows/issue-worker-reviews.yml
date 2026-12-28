@@ -1,7 +1,7 @@
 name: Sync issue-worker reviews
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 3
     concurrency: issue-worker-close-${{ github.event.number }}
     steps:
-      # Use the base workflow and GitHub API only. Never check out or execute PR code.
+      # Use only event data and the GitHub API. Never check out or execute PR code.
       - name: Update linked review issues
         env:
           GH_TOKEN: ${{ github.token }}
