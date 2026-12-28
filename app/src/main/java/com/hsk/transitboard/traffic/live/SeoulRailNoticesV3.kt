@@ -46,6 +46,7 @@ internal fun parseSeoulRailNotices(
 }
 
 private data class Notice(
+    private val row: JsonObject,
     val at: Long,
     val title: String,
     val description: String,
@@ -61,6 +62,11 @@ private data class Notice(
     val residualDelay: Boolean,
     val operational: Boolean,
 ) {
+    // Compute once for a matching publication, independent of leg and JSON field order.
+    val publicationId by lazy(LazyThreadSafetyMode.NONE) {
+        TransitIdentity("seoul-rail-notice", sha256(JsonObject(row.toSortedMap()).toString()))
+    }
+
     fun forLeg(leg: JourneyLeg): LegNotice? {
         if (leg.label !in lineNames.map(::canonicalLineName)) return null
         val direction = noticeDirection(leg.label, rawDirections, title)
@@ -150,6 +156,7 @@ private fun parseNotice(row: JsonObject, now: Long): Notice? {
     val stationField = row.text("stnSctnCdLst")
     val codes = stationField.split(fieldSeparator).filter(String::isNotEmpty)
     return Notice(
+        row = row,
         at = at,
         title = title,
         description = description,
@@ -226,7 +233,7 @@ private data class LegNotice(
         val visible = recovery == null && notice.operational &&
             ((recent && (!ended || notice.status == RailNoticeStatus.RESUMED)) || state == IncidentState.CURRENT)
         return TrafficIncident(
-            identity = TransitIdentity("seoul-rail-notice", sha256(leg.id + "|" + notice.at + "|" + notice.title)),
+            identity = notice.publicationId.copy(value = sha256(leg.id + "|" + notice.publicationId.value)),
             title = notice.title,
             description = notice.description,
             sourceName = sourceName,
@@ -237,7 +244,7 @@ private data class LegNotice(
             endedAtMillis = recovery?.ends?.takeIf { it in notice.at..recovery.at } ?: recovery?.at
                 ?: end?.takeIf { it <= now } ?: notice.at.takeIf { notice.status == RailNoticeStatus.RESUMED },
             lineNotice = LineNoticeScope(leg.line, leg.direction, legId = leg.id),
-            railNotice = RailNoticeDetails(notice.status, scope, visible),
+            railNotice = RailNoticeDetails(notice.status, scope, visible, notice.publicationId),
         )
     }
 }
