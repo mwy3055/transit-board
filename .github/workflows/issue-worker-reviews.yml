@@ -1,12 +1,12 @@
 name: Sync issue-worker reviews
 
 on:
-  pull_request_target:
-    types: [closed]
+  pull_request:
+    types: [opened, synchronize]
 
 permissions:
   pull-requests: read
-  issues: write
+  issues: read
 
 jobs:
   sync:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 3
     concurrency: issue-worker-close-${{ github.event.number }}
     steps:
-      # Use the base workflow and GitHub API only. Never check out or execute PR code.
+      # Use only event data and the GitHub API. Never check out or execute PR code.
       - name: Update linked review issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,6 +53,12 @@ jobs:
           data = api("graphql", "-f", f"query={query}", "-f", f"owner={owner}",
                      "-f", f"name={name}", "-F", f"number={event['number']}")["data"]["repository"]
           pr = data["pullRequest"]
+          # Temporary read-only check on the fix PR, before enabling the closed event.
+          if event["action"] != "closed":
+              if pr["headRepository"]["id"] != data["id"] or pr["baseRefName"] != event["repository"]["default_branch"]:
+                  raise RuntimeError("Unexpected repository or base branch")
+              print("Read-only check passed: PR and closing issue references are accessible.")
+              raise SystemExit(0)
           # A rerun must not act on a reopened PR or a later closure.
           if (pr["state"] not in ("MERGED", "CLOSED")
                   or pr["closedAt"] != event["pull_request"]["closed_at"]
