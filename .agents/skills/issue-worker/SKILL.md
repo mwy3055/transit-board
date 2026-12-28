@@ -54,7 +54,7 @@ For a fresh recheck, verify that a trusted maintainer moved the Issue back to `c
 
 ### Recheck a requeued PR
 
-Compare the current PR diff, description, tests, CI and review evidence against the approved Issue and the latest default-branch instructions. Check the problem and solution for missing or outdated context using section 4. Check UI screenshot pairs even for a PR already marked Ready for review. Verify existing results against the current head and run any missing required checks. Reconfirm the claim, PR and head SHA before writing. Stop on concurrent changes.
+Compare the current PR diff, description, tests, CI and review evidence against the approved Issue and the latest default-branch instructions. Check the problem and solution against section 4, including whether the technical explanation matches the current diff. Check UI screenshot pairs even for a PR already marked Ready for review. Verify existing results against the current head and run any missing required checks. Reconfirm the claim, PR and head SHA before writing. Stop on concurrent changes.
 
 - **An improvement is needed.** Complete the missing work under sections 3–4 on the same PR. Fix in-scope defects, fill test gaps or supply missing evidence such as Before/After screenshots. Preserve existing contributions. Updating only the description, screenshots or draft status also counts as work. Verify the result, return the Issue to `codex:review` and end the run.
 - **Verification or repair is blocked.** If a requirement cannot be checked or a gap cannot be fixed safely, follow section 5. Never report an unverified PR as complete.
@@ -100,6 +100,7 @@ Before pushing, opening a PR or marking it ready, stop if the action could trigg
 
 - **문제**에서는 문제가 발생하는 상황을 먼저 소개합니다. 기대한 동작과 실제 동작이 어떻게 달랐는지, 그로 인해 어떤 불편이 생겼는지 설명합니다. 원인을 확인했다면 왜 그런 현상이 생겼는지 연결해서 씁니다. 기능을 추가할 때는 기존 방식으로 하기 어려웠던 일을 구체적으로 짚습니다.
 - **해결 방법**에서는 무엇을 어떻게 바꿨는지, 왜 그 방법을 택했는지 설명합니다. 앞에서 든 상황에서 결과가 어떻게 달라지는지 보여 줍니다. 중요한 예외나 의도적으로 유지한 동작이 있다면 그 이유도 함께 적습니다.
+- **해결 방법**에는 핵심 처리 단계와 데이터 흐름, 결과를 가르는 판단 기준도 담습니다. 문제가 생긴 지점에서 어떤 데이터를 받아 어떤 조건으로 처리했는지, 이번 변경으로 그 과정이 어떻게 달라졌는지 설명합니다. 함수명이나 자료구조는 동작 원리를 이해하는 데 필요할 때만 그 역할과 함께 언급합니다.
 - 파일명이나 커밋 목록만 나열하거나 이슈 제목을 되풀이하지 않습니다. 확인하지 않은 원인이나 효과는 단정하지 않습니다. 검증 결과와 한계, 필요한 화면 비교는 본문 뒤에서 구분해 제시합니다.
 - 기존 PR을 다시 검토할 때는 이슈 연결 문구와 작성자의 설명을 존중하고, 빠진 맥락이나 현재 동작과 달라진 부분을 보완합니다. 이미 충분히 설명했다면 제목이나 표현만 맞추려고 다시 쓰지 않습니다.
 
@@ -111,7 +112,11 @@ Before pushing, opening a PR or marking it ready, stop if the action could trigg
 >
 > **해결 방법**
 >
-> 2호선 운행이 정상화돼도 4호선 열차는 여전히 지연될 수 있습니다. 그래서 운행 상태는 계속 구간별로 판단하고, 화면에 목록을 표시할 때 원본과 운행 상태가 모두 같은 공지만 하나로 묶습니다. 이제 두 노선에 같은 공지가 적용되면 카드가 한 장만 보이고, 목록을 접었을 때도 ‘1건’으로 표시됩니다.
+> 2호선 운행이 정상화돼도 4호선 열차는 여전히 지연될 수 있습니다. 그래서 운행 상태는 기존처럼 구간별로 판단하고, 화면에 표시할 목록을 만들 때 중복을 거릅니다.
+>
+> 서울교통공사에서 공지를 받아 오면 원본 데이터의 필드를 이름순으로 정렬한 뒤 그 해시값을 공지 식별자(`publicationId`)로 사용합니다. 같은 공지를 2호선과 4호선에 각각 연결해도 이 식별자는 같습니다.
+>
+> ‘운행 영향’과 ‘지난 공지·제보’ 목록에서는 각각 공지 식별자와 운행 상태가 모두 일치할 때만 첫 번째 항목을 남깁니다. 접힌 목록의 건수도 중복을 거른 뒤 계산합니다. 이제 앞의 사례에서 목록을 펼치면 카드 한 장이 보이고, 접으면 ‘1건’으로 표시됩니다.
 
 ### After the maintainer closes a PR
 
