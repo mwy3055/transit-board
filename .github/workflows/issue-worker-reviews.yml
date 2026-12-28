@@ -2,11 +2,11 @@ name: Sync issue-worker reviews
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [closed]
 
 permissions:
   pull-requests: read
-  issues: read
+  issues: write
 
 jobs:
   sync:
@@ -53,12 +53,6 @@ jobs:
           data = api("graphql", "-f", f"query={query}", "-f", f"owner={owner}",
                      "-f", f"name={name}", "-F", f"number={event['number']}")["data"]["repository"]
           pr = data["pullRequest"]
-          # Temporary read-only check on the fix PR, before enabling the closed event.
-          if event["action"] != "closed":
-              if pr["headRepository"]["id"] != data["id"] or pr["baseRefName"] != event["repository"]["default_branch"]:
-                  raise RuntimeError("Unexpected repository or base branch")
-              print("Read-only check passed: PR and closing issue references are accessible.")
-              raise SystemExit(0)
           # A rerun must not act on a reopened PR or a later closure.
           if (pr["state"] not in ("MERGED", "CLOSED")
                   or pr["closedAt"] != event["pull_request"]["closed_at"]
