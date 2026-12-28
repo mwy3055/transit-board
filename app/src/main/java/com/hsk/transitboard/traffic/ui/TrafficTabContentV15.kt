@@ -212,8 +212,8 @@ internal fun TrafficJourneyDashboard(
                     (event.startsAtMillis ?: event.reportedAtMillis) <= report.queriedAtMillis &&
                     (event.validUntilMillis ?: Long.MAX_VALUE) >= report.queriedAtMillis
             }
-            val history = assessment.history - reportedRoadEvents.toSet()
-            assessment.related.forEach { IncidentCard(it, journey.legs, report.queriedAtMillis) }
+            val history = (assessment.history - reportedRoadEvents.toSet()).distinctRailNoticeCards()
+            assessment.related.distinctRailNoticeCards().forEach { IncidentCard(it, journey.legs, report.queriedAtMillis) }
             (assessment.nearby + reportedRoadEvents).forEach { IncidentCard(it, journey.legs, report.queriedAtMillis) }
 
             observations.filter { it.showInOverview }.forEach { ObservationPanel(it) }
@@ -254,6 +254,16 @@ private fun ObservationPanel(observation: SourceObservation) {
         observation.title + "\n" + observation.detail +
             (observation.updatedAtMillis?.let { "\n" + timeLabel(it) + " 수신" } ?: ""),
     )
+}
+
+// Coverage and recovery are leg-specific. Collapse matching cards only within each display section.
+internal fun List<AssessedTrafficIncident>.distinctRailNoticeCards(): List<AssessedTrafficIncident> {
+    val seen = mutableSetOf<Pair<TransitIdentity, IncidentState>>()
+    return filter { item ->
+        val incident = item.incident
+        val publication = incident.railNotice?.publicationId ?: return@filter true
+        seen.add(publication to incident.state)
+    }
 }
 
 @Composable

@@ -6,4 +6,5 @@ data class RailNoticeDetails(
     val status: RailNoticeStatus,
     val scope: String,
     val showInOverview: Boolean,
+    val publicationId: TransitIdentity,
 )
