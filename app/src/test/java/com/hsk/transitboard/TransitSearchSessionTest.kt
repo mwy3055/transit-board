@@ -1,6 +1,7 @@
 package com.hsk.transitboard
 
 import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.FakeTransitSearchRepository
 import com.hsk.transitboard.data.bus.RouteBusPosition
 import com.hsk.transitboard.data.bus.RouteMarker
@@ -8,6 +9,7 @@ import com.hsk.transitboard.data.bus.RoutePoint
 import com.hsk.transitboard.data.bus.TransitRouteCandidate
 import com.hsk.transitboard.data.bus.TransitSearchRepository
 import com.hsk.transitboard.data.bus.TransitSearchResults
+import com.hsk.transitboard.data.bus.routeMarkers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -112,6 +114,45 @@ class TransitSearchSessionTest {
         assertEquals(25f, RoutePoint(0, .75f).centerY(listOf(row(1, -10, 120)), heights))
         assertEquals(30f, RoutePoint(0, .75f).centerY(listOf(row(1, 0, 120)), IntArray(2)))
         assertNull(RoutePoint(0, .25f).centerY(emptyList(), heights))
+    }
+
+    @Test
+    fun `only multiple buses at a stop show the bus icon alongside the count`() = runTest {
+        val route = sample.search("104").routes.single()
+        val stops = sample.getStopsForRoute(route).mapIndexed { i, stop -> stop.copy(routeOrder = i + 1) }
+        val markers = stops.routeMarkers(listOf(
+            RouteBusPosition(2, "a", atStop = true),
+            RouteBusPosition(2, "b", atStop = true),
+            RouteBusPosition(2, "c", sectionProgress = .75),
+            RouteBusPosition(2, "d", sectionProgress = .75),
+            RouteBusPosition(3, "e", sectionProgress = .25),
+            RouteBusPosition(4, "f", atStop = true),
+        ))
+        assertEquals(mapOf(
+            RoutePoint(0, .75f) to BusBadgeStyle.SectionGroup,
+            RoutePoint(1) to BusBadgeStyle.StopGroup,
+            RoutePoint(1, .25f) to BusBadgeStyle.Single,
+            RoutePoint(3) to BusBadgeStyle.Single,
+        ), markers.mapValues { (point, marker) -> point.badgeStyle(marker.count) })
+    }
+
+    @Test
+    fun `a group can only expand across the rail when no approaching or departing bus shares it`() {
+        val stop = RoutePoint(1)
+        val incoming = RoutePoint(0, .9f)
+        val outgoing = RoutePoint(1, .1f)
+        assertEquals(64.dp, markerSlots(listOf(stop)).single().groupWidth)
+        for (points in listOf(listOf(incoming, stop), listOf(stop, outgoing), listOf(incoming, stop, outgoing))) {
+            val slots = markerSlots(points)
+            val group = slots[points.indexOf(stop)]
+            assertTrue(group.groupWidth > group.size)
+            assertTrue(group.centerX - group.groupWidth / 2 >= 0.dp)
+            assertTrue(group.centerX + group.groupWidth / 2 <= 64.dp)
+            for (other in slots.filter { it != group }) {
+                val separation = maxOf(other.centerX, group.centerX) - minOf(other.centerX, group.centerX)
+                assertTrue(separation >= (group.groupWidth + other.size) / 2)
+            }
+        }
     }
 
     @Test

@@ -360,7 +360,21 @@ internal fun RoutePoint.centerY(visible: List<LazyListItemInfo>, heights: IntArr
 private val stopRowMinHeight = 70.dp
 private val railWidth = 64.dp
 
-internal data class MarkerSlot(val centerX: Dp, val size: Dp, val pointer: Boolean = false)
+internal data class MarkerSlot(
+    val centerX: Dp,
+    val size: Dp,
+    // Stop groups may use the gap around a square badge, up to their column's edge.
+    val groupWidth: Dp,
+    val pointer: Boolean = false,
+)
+
+internal enum class BusBadgeStyle { Single, StopGroup, SectionGroup }
+
+internal fun RoutePoint.badgeStyle(count: Int): BusBadgeStyle = when {
+    count == 1 -> BusBadgeStyle.Single
+    fraction == 0f -> BusBadgeStyle.StopGroup
+    else -> BusBadgeStyle.SectionGroup
+}
 
 // Use the shortest possible row to reserve room before scrolling. Only a group
 // of neighbouring badges that could overlap has to share the width of the rail.
@@ -384,9 +398,9 @@ internal fun markerSlots(points: List<RoutePoint>): List<MarkerSlot> = buildList
         for (i in first until end) {
             val column = (i - first) % columns
             val slot = when {
-                columns == 1 && points[i].fraction == 0f -> MarkerSlot(railWidth / 2, 28.dp)
-                columns <= 2 -> MarkerSlot(if (column == 0) 16.dp else 48.dp, 24.dp, pointer = true)
-                else -> MarkerSlot(width * (column + .5f), width * .85f)
+                columns == 1 && points[i].fraction == 0f -> MarkerSlot(railWidth / 2, 28.dp, groupWidth = railWidth)
+                columns <= 2 -> MarkerSlot(if (column == 0) 16.dp else 48.dp, 24.dp, groupWidth = 28.dp, pointer = true)
+                else -> MarkerSlot(width * (column + .5f), width * .85f, groupWidth = width)
             }
             add(slot)
         }
@@ -415,7 +429,7 @@ private fun BusMarkers(
                     val end = stops[point.index + 1].displayName
                     "${start}에서 $end 방면, 구간 약 ${(point.fraction * 100).roundToInt()}% 지점"
                 }
-                BusBadge(slots[i], marker.count, location, colors)
+                BusBadge(slots[i], point.badgeStyle(marker.count), marker.count, location, colors)
             }
         },
     ) { measurables, constraints ->
@@ -433,10 +447,23 @@ private fun BusMarkers(
 }
 
 @Composable
-private fun BusBadge(slot: MarkerSlot, count: Int, location: String, colors: RouteBadgeColors) {
+private fun BusBadge(
+    slot: MarkerSlot,
+    style: BusBadgeStyle,
+    count: Int,
+    location: String,
+    colors: RouteBadgeColors,
+) {
+    // Only an isolated stop can use the full rail for the original icon-and-count badge.
+    val group = style == BusBadgeStyle.StopGroup
+    val wide = group && slot.groupWidth == railWidth
+    val bounds = when {
+        wide -> Modifier.widthIn(max = railWidth).height(34.dp)
+        group -> Modifier.size(slot.groupWidth, slot.size)
+        else -> Modifier.size(slot.size)
+    }
     Box(
-        Modifier.size(slot.size)
-            .background(colors.container, RoundedCornerShape(30))
+        bounds.background(colors.container, if (wide) RoundedCornerShape(10.dp) else RoundedCornerShape(30))
             .clearAndSetSemantics { contentDescription = "버스 ${count}대, $location" },
         contentAlignment = Alignment.Center,
     ) {
@@ -444,16 +471,30 @@ private fun BusBadge(slot: MarkerSlot, count: Int, location: String, colors: Rou
             val offset = if (slot.centerX < railWidth / 2) 11.dp else (-11).dp
             Box(Modifier.offset(x = offset).size(7.dp).rotate(45f).background(colors.container))
         }
-        if (count == 1) {
-            Icon(Icons.Default.DirectionsBus, null, Modifier.fillMaxSize(.75f), tint = colors.content)
-        } else {
-            BasicText(
-                "${count}대",
-                modifier = Modifier.padding(horizontal = 1.dp),
-                style = TextStyle(color = colors.content, fontWeight = FontWeight.Bold),
-                autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = 12.sp),
-                maxLines = 1,
-            )
+        when (style) {
+            BusBadgeStyle.Single ->
+                Icon(Icons.Default.DirectionsBus, null, Modifier.fillMaxSize(.75f), tint = colors.content)
+            BusBadgeStyle.StopGroup -> Row(
+                Modifier.padding(horizontal = if (wide) 5.dp else 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val iconSize = if (wide) 20.dp else slot.size / 2
+                Icon(Icons.Default.DirectionsBus, null, Modifier.size(iconSize), tint = colors.content)
+                BusCount(count.toString(), colors.content)
+            }
+            BusBadgeStyle.SectionGroup -> BusCount("${count}대", colors.content, Modifier.padding(horizontal = 1.dp))
         }
     }
+}
+
+@Composable
+private fun BusCount(text: String, color: Color, modifier: Modifier = Modifier) {
+    BasicText(
+        text,
+        modifier = modifier,
+        style = TextStyle(color = color, fontWeight = FontWeight.Bold),
+        autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = 12.sp),
+        softWrap = false,
+        maxLines = 1,
+    )
 }
