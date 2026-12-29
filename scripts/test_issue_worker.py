@@ -11,6 +11,8 @@ import issue_worker as worker
 
 MAIN, OLD_TREE, BLOB, TREE, HEAD = (letter * 40 for letter in "abcde")
 BOT = {"id": 374702460, "login": "hsk-worker[bot]", "type": "Bot"}
+BOT_IDENTITY = {"name": "hsk-worker[bot]", "email": "374702460+hsk-worker[bot]@users.noreply.github.com"}
+WEB_FLOW = {"id": 19864447, "login": "web-flow", "type": "User"}
 OWNER = {"id": 42, "login": "mwy3055", "type": "User"}
 ISSUE = {"issue": 7, "event": 80, "main": MAIN}
 CLAIM = dict(ISSUE, op="claim", run="abc.12")
@@ -35,7 +37,18 @@ class PublisherTests(unittest.TestCase):
         self.labels = {"codex:queued", "priority:high"}
         self.pr = None
         self.head = None
-        self.commit_author = BOT
+        self.created_commit = {"sha": HEAD}
+        self.commit = {
+            "sha": HEAD,
+            "author": BOT,
+            "committer": BOT,
+            "parents": [{"sha": MAIN}],
+            "commit": {
+                "tree": {"sha": TREE},
+                "message": COMMIT["message"],
+                "verification": {"verified": False, "reason": "unsigned"},
+            },
+        }
         self.old_files = []
         self.changes = []
         self.mock_api = self.enterContext(patch.object(worker, "api", side_effect=self.api))
@@ -83,16 +96,19 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(data, {"base_tree": OLD_TREE, "tree": [dict(FILE, type="blob")]})
             return {"sha": TREE}
         if path == "git/commits" and method == "POST":
-            self.assertEqual(data, {"tree": TREE, "parents": [MAIN], "message": COMMIT["message"]})
-            return {"sha": HEAD}
+            self.assertEqual(
+                data,
+                {
+                    "tree": TREE,
+                    "parents": [MAIN],
+                    "message": COMMIT["message"],
+                    "author": BOT_IDENTITY,
+                    "committer": BOT_IDENTITY,
+                },
+            )
+            return self.created_commit
         if path == f"commits/{HEAD}":
-            return {
-                "sha": HEAD,
-                "author": self.commit_author,
-                "committer": BOT,
-                "parents": [{"sha": MAIN}],
-                "commit": {"tree": {"sha": TREE}, "message": COMMIT["message"]},
-            }
+            return self.commit
         if path == "git/refs" and method == "POST":
             self.assertIsNone(self.head)
             self.assertEqual(data, {"sha": HEAD, "ref": "refs/heads/codex/issue-7"})
@@ -240,12 +256,67 @@ class PublisherTests(unittest.TestCase):
             worker.publish(COMMIT)
         self.assertNotIn(("POST", "git/trees"), self.changes)
 
+    def test_commit_identity_is_fixed_even_if_the_dispatch_supplies_other_names(self):
+        worker.publish(CLAIM)
+        forged = {"name": "Other", "email": "other@example.invalid"}
+        self.assertEqual(worker.publish(dict(COMMIT, author=forged, committer=forged)), HEAD)
+        self.assertEqual(self.head, HEAD)
+
     def test_wrong_commit_author_never_updates_ref(self):
         worker.publish(CLAIM)
-        self.commit_author = OWNER
-        with self.assertRaisesRegex(ValueError, "identity"):
+        self.commit["author"] = OWNER
+        with self.assertRaisesRegex(ValueError, "author identity"):
             worker.publish(COMMIT)
         self.assertIsNone(self.head)
+
+    def test_signed_web_flow_committer_cannot_update_existing_pr_or_pass_recovery(self):
+        self.existing_pr()
+        worker.publish(dict(CLAIM, pr=11, head=MAIN))
+        self.commit["committer"] = WEB_FLOW
+        self.commit["commit"]["verification"] = {"verified": True, "reason": "valid"}
+        with self.assertRaisesRegex(ValueError, f"{HEAD} failed committer identity"):
+            worker.publish(dict(COMMIT, pr=11))
+        self.assertEqual(self.head, MAIN)
+        self.assertNotIn(("PATCH", "git/refs/heads/codex/issue-7"), self.changes)
+        self.head = self.pr["head"]["sha"] = HEAD
+        before = list(self.changes)
+        with self.assertRaisesRegex(ValueError, "committer identity"):
+            worker.publish(dict(COMMIT, pr=11))
+        self.assertEqual(self.changes, before)
+
+    def test_commit_errors_identify_the_sha_and_field_without_echoing_the_response(self):
+        worker.publish(CLAIM)
+        original = self.commit
+        data = original["commit"]
+        for field, change in (
+            ("SHA", {"sha": BLOB}),
+            ("parent", {"parents": [{"sha": BLOB}]}),
+            ("parent", {"parents": [{"sha": MAIN}, {"sha": BLOB}]}),
+            ("metadata", {"commit": None}),
+            ("tree", {"commit": data | {"tree": {"sha": OLD_TREE}}}),
+            ("message", {"commit": data | {"message": "do not echo this"}}),
+            ("author identity", {"author": None}),
+            ("author identity", {"author": BOT | {"id": OWNER["id"]}}),
+            ("committer identity", {"committer": None}),
+            ("committer identity", {"committer": BOT | {"login": "other[bot]"}}),
+            ("committer identity", {"committer": BOT | {"type": "User"}}),
+        ):
+            with self.subTest(field=field):
+                self.commit = original | change
+                with self.assertRaises(ValueError) as error:
+                    worker.publish(COMMIT)
+                self.assertEqual(str(error.exception), f"Commit {HEAD} failed {field} verification")
+                self.assertIsNone(self.head)
+
+    def test_invalid_commit_sha_is_never_interpolated_into_logs_or_api_paths(self):
+        worker.publish(CLAIM)
+        for response in (None, {}, {"sha": "not-a-sha\n::warning::untrusted"}):
+            with self.subTest(response=response):
+                self.created_commit = response
+                with self.assertRaisesRegex(ValueError, "^Invalid commit SHA$"):
+                    worker.publish(COMMIT)
+                self.assertIsNone(self.head)
+                self.assertTrue(self.mock_api.call_args.args[0].endswith("/git/commits"))
 
     def test_never_publish_when_branch_moves(self):
         worker.publish(CLAIM)

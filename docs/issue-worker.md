@@ -29,7 +29,11 @@ python3 -I -B "$publisher" claim "$issue" --event "$event" --run "$run"
 python3 -I -B "$publisher" commit "$issue" --event "$event" --head "$parent" --message "$message"
 ```
 
-앱은 부모 트리와 검토한 blob으로 트리를 조립한다. 스테이징한 트리와 SHA가 일치하고 커밋의 작성자와 커미터가 봇일 때만 `codex/issue-N`을 만들거나 fast-forward한다. 일반 파일 추가·수정만 지원한다. 삭제·이름 변경·심볼릭 링크·워크플로 변경은 중단한다. 파일 목록과 본문 등 요청 메타데이터는 UTF-8 기준 65,000바이트 이내여야 한다. 이미지 등 파일 본문은 이 한도에 포함되지 않는다.
+앱은 검토한 파일과 부모 커밋의 트리로 새 트리를 만든다. GitHub에 커밋 생성을 요청할 때 작성자와 커미터를 모두 `hsk-worker[bot]`으로 지정한다. [공식 액션의 봇 계정 표기법](https://github.com/actions/create-github-app-token#create-a-git-committer-string-for-an-app-installation)에 따라 검증한 봇 ID와 로그인 이름을 조합해 이메일 주소를 만든다(`374702460+hsk-worker[bot]@users.noreply.github.com`). 요청자가 입력한 이름이나 로컬 Git 설정은 사용하지 않는다.
+
+GitHub가 자동으로 서명하면 커미터가 `web-flow`로 기록될 수 있다. 작성자와 커미터를 모두 봇 계정으로 유지하기 위해 [GitHub 앱의 자동 서명](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#signature-verification-for-bots)은 사용하지 않는다. 생성된 커밋을 다시 조회해 SHA와 트리, 메시지가 요청과 일치하는지 확인한다. 부모 커밋은 요청한 커밋 하나여야 한다. 이 검사를 통과하고 작성자와 커미터의 계정 ID·로그인·유형이 모두 봇과 일치해야 `codex/issue-N`을 만들거나 fast-forward한다. 서명이 유효하더라도 커미터가 `web-flow`이면 중단한다.
+
+일반 파일 추가·수정만 지원한다. 삭제·이름 변경·심볼릭 링크·워크플로 변경은 중단한다. 파일 목록과 본문 등 요청 메타데이터는 UTF-8 기준 65,000바이트 이내여야 한다. 이미지 등 파일 본문은 이 한도에 포함되지 않는다.
 
 로컬 HEAD와 인덱스는 그대로다. 출력된 원격 커밋의 전체 SHA를 `head`에 넣고 검증한다. 추가 수정 시 이 SHA로 새 작업 공간을 준비한다. PR 본문 첫 줄은 `Closes #N`을 쓴다. 브랜치에 추가한 스크린샷은 커밋 SHA가 고정된 경로로 확인한다.
 
@@ -54,6 +58,8 @@ python3 -I -B "$publisher" review "$issue" --event "$event" --pr "$pr" --head "$
 | 사람의 조치가 필요한 장애 | `block "$issue" --event "$event" --body-file "$reason"`으로 사유를 기록하고 `codex:blocked`로 전환한다. 일시 중단 시에는 `note`를 쓰고 진행 상태를 유지한다. |
 
 한 번에 한 요청만 보낸다. 각 명령은 GitHub API가 반환한 정확한 실행 ID를 출력하고 결과를 기다린다. 실패하거나 연결이 끊기면 해당 실행과 실제 GitHub 상태를 먼저 확인한다. 기존 실행을 다시 돌리지 않는다. 아직 진행 중이면 기다리고, 이미 완료한 변경은 건너뛴다. 부분 전환은 같은 이벤트·본문·기준 SHA로 검증한 후 미완료 단계만 복구한다. 봇 인증이나 소유권이 불명확하면 별도 계정으로 게시하지 않고 중단한다.
+
+커밋 검증에서 멈추면 해당 실행의 `Publish as hsk-worker` 단계에서 커밋 SHA와 불일치한 항목을 확인한다. 커밋을 생성한 직후라면 이 SHA가 작업 브랜치에 연결되지 않았을 수 있다. `gh api "repos/mwy3055/transit-board/commits/$sha" --jq '{sha, parents: [.parents[].sha], tree: .commit.tree.sha, author: .author.login, committer: .committer.login}'`으로 조회하고 원격 브랜치와 PR의 현재 SHA를 따로 대조한다. 커밋 메시지나 이메일, 토큰, API 응답 전체를 로그나 댓글에 붙이지 않는다.
 
 ## 로컬 검증
 
