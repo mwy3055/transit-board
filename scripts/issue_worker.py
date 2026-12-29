@@ -70,7 +70,12 @@ def pages(path):
 
 
 def bot(user):
-    return user and user.get("id") == BOT_ID and user.get("login") == BOT and user.get("type") == "Bot"
+    return (
+        isinstance(user, dict)
+        and user.get("id") == BOT_ID
+        and user.get("login") == BOT
+        and user.get("type") == "Bot"
+    )
 
 
 def check_token():
@@ -149,16 +154,31 @@ def branch_head(branch):
 
 
 def check_commit(sha, request):
+    require(oid(sha), "Invalid commit SHA")
+
+    # The new commit may not have a branch yet. Log its validated SHA and the
+    # failed check, never commit contents, account details or API responses.
+    def check(condition, field):
+        require(condition, f"Commit {sha} failed {field} verification")
+
     commit = repo(f"commits/{sha}")
-    require(
-        commit["sha"] == sha
-        and [p["sha"] for p in commit["parents"]] == [request["head"]]
-        and commit["commit"]["tree"]["sha"] == request["tree"]
-        and commit["commit"]["message"].rstrip() == request["message"].rstrip()
-        and bot(commit["author"])
-        and bot(commit["committer"]),
-        "Commit does not match the approved tree, parent, message and bot identity",
+    check(isinstance(commit, dict) and commit.get("sha") == sha, "SHA")
+    parents = commit.get("parents")
+    check(
+        isinstance(parents, list)
+        and len(parents) == 1
+        and isinstance(parents[0], dict)
+        and parents[0].get("sha") == request["head"],
+        "parent",
     )
+    data = commit.get("commit")
+    check(isinstance(data, dict), "metadata")
+    tree = data.get("tree")
+    check(isinstance(tree, dict) and tree.get("sha") == request["tree"], "tree")
+    message = data.get("message")
+    check(isinstance(message, str) and message.rstrip() == request["message"].rstrip(), "message")
+    check(bot(commit.get("author")), "author identity")
+    check(bot(commit.get("committer")), "committer identity")
 
 
 def check_parent(branch, request, base):
@@ -193,9 +213,19 @@ def publish_commit(branch, request, base):
         )
     created = repo("git/trees", "POST", base_tree=base_tree, tree=[dict(f, type="blob") for f in files])
     require(created["sha"] == request["tree"], "Remote tree differs from the reviewed index")
-    # Leave identity and signing to GitHub, authenticated as the app installation.
-    commit = repo("git/commits", "POST", message=request["message"], tree=created["sha"], parents=[parent])
-    sha = commit["sha"]
+    # GitHub's automatic signature can attribute the commit to web-flow.
+    # Pin both Git identities to the verified app, never to dispatch inputs.
+    identity = {"name": BOT, "email": f"{BOT_ID}+{BOT}@users.noreply.github.com"}
+    commit = repo(
+        "git/commits",
+        "POST",
+        message=request["message"],
+        tree=created["sha"],
+        parents=[parent],
+        author=identity,
+        committer=identity,
+    )
+    sha = commit.get("sha") if isinstance(commit, dict) else None
     check_commit(sha, request)
     queue_event(request["issue"], request["event"])
     require(issue_state(request["issue"]) == {"codex:running"}, "Queue state changed")
