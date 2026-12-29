@@ -1,0 +1,56 @@
+name: Publish issue-worker changes
+
+on:
+  workflow_dispatch:
+    inputs:
+      request:
+        description: Reviewed issue-worker request (JSON from scripts/issue_worker.py)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Never interrupt an in-flight write. The client waits for each individual run.
+concurrency:
+  group: issue-worker-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'mwy3055/transit-board' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor_id == github.repository_owner_id &&
+      github.triggering_actor == github.repository_owner &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: hsk-worker
+      deployment: false
+    steps:
+      # Only the dispatcher from this exact main revision runs with the app token.
+      - name: Read trusted publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/issue_worker.py
+
+      - name: Get a repository-scoped app token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.HSK_WORKER_CLIENT_ID }}
+          private-key: ${{ secrets.HSK_WORKER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Publish as hsk-worker
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 -I -B scripts/issue_worker.py --apply

@@ -1,0 +1,421 @@
+"""Offline contract tests. The simulated GitHub rejects unexpected calls."""
+
+import base64
+import json
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import issue_worker as worker
+
+MAIN, OLD_TREE, BLOB, TREE, HEAD = (letter * 40 for letter in "abcde")
+BOT = {"id": 374702460, "login": "hsk-worker[bot]", "type": "Bot"}
+OWNER = {"id": 42, "login": "mwy3055", "type": "User"}
+ISSUE = {"issue": 7, "event": 80, "main": MAIN}
+CLAIM = dict(ISSUE, op="claim", run="abc.12")
+FILE = {"path": "app/a.kt", "sha": BLOB, "mode": "100644"}
+COMMIT = dict(ISSUE, op="commit", message="Implement #7", head=MAIN, files=[FILE], tree=TREE)
+PR = dict(ISSUE, op="pr", head=HEAD, title="변경 사항", body="Closes #7\n\n## 문제\n내용")
+REVIEW = dict(ISSUE, op="review", head=HEAD, pr=11)
+
+
+class PublisherTests(unittest.TestCase):
+    def setUp(self):
+        self.comments = {7: [], 11: []}
+        self.events = [
+            {
+                "id": 80,
+                "event": "labeled",
+                "label": {"name": "codex:queued"},
+                "created_at": "2026-02-10T00:00:00Z",
+                "actor": OWNER,
+            }
+        ]
+        self.labels = {"codex:queued", "priority:high"}
+        self.pr = None
+        self.head = None
+        self.commit_author = BOT
+        self.old_files = []
+        self.changes = []
+        self.mock_api = self.enterContext(patch.object(worker, "api", side_effect=self.api))
+
+    def api(self, path, method="GET", data=None):
+        if path == "graphql" and method == "POST":
+            self.assertEqual(data["variables"]["id"], "PR_11")
+            self.pr["draft"] = False
+            return {}
+        self.assertTrue(path.startswith("repos/mwy3055/transit-board/"))
+        path = path.removeprefix("repos/mwy3055/transit-board/")
+        if method != "GET":
+            self.changes.append((method, path))
+        if path == "issues/7/events?per_page=100&page=1":
+            return self.events
+        if path == "issues/7":
+            return {"state": "open", "labels": [{"name": label} for label in self.labels]}
+        if path.startswith("labels/"):
+            return {"name": path[7:].replace("%3A", ":")}
+        if path == "issues/7/labels" and method == "POST":
+            self.labels.update(data["labels"])
+            return
+        if path.startswith("issues/7/labels/") and method == "DELETE":
+            self.assertGreater(len(self.labels & worker.STATES), 1)
+            self.labels.remove(path.split("/")[-1].replace("%3A", ":"))
+            return
+        for number in (7, 11):
+            if path == f"issues/{number}/comments?per_page=100&page=1":
+                return self.comments[number]
+            if path == f"issues/{number}/comments" and method == "POST":
+                key = number * 100 + len(self.comments[number])
+                comment = dict(data, id=key, user=BOT, html_url=f"comment/{key}")
+                self.comments[number].append(comment)
+                return comment
+        if path.startswith("issues/comments/"):
+            key = int(path.split("/")[-1])
+            return self.comments[key // 100][key % 100]
+        if path == "git/matching-refs/heads/codex/issue-7":
+            return [{"ref": "refs/heads/codex/issue-7", "object": {"sha": self.head}}] if self.head else []
+        if path == f"git/commits/{MAIN}":
+            return {"tree": {"sha": OLD_TREE}}
+        if path == f"git/trees/{OLD_TREE}?recursive=1":
+            return {"tree": self.old_files, "truncated": False}
+        if path == "git/trees" and method == "POST":
+            self.assertEqual(data, {"base_tree": OLD_TREE, "tree": [dict(FILE, type="blob")]})
+            return {"sha": TREE}
+        if path == "git/commits" and method == "POST":
+            self.assertEqual(data, {"tree": TREE, "parents": [MAIN], "message": COMMIT["message"]})
+            return {"sha": HEAD}
+        if path == f"commits/{HEAD}":
+            return {
+                "sha": HEAD,
+                "author": self.commit_author,
+                "committer": BOT,
+                "parents": [{"sha": MAIN}],
+                "commit": {"tree": {"sha": TREE}, "message": COMMIT["message"]},
+            }
+        if path == "git/refs" and method == "POST":
+            self.assertIsNone(self.head)
+            self.assertEqual(data, {"sha": HEAD, "ref": "refs/heads/codex/issue-7"})
+            self.head = HEAD
+            return
+        if path == "git/refs/heads/codex/issue-7" and method == "PATCH":
+            self.assertEqual(data, {"sha": HEAD, "force": False})
+            self.head = self.pr["head"]["sha"] = HEAD
+            return
+        if path == "pulls?state=open&head=mwy3055%3Acodex%2Fissue-7":
+            return [self.pr] if self.pr else []
+        if path == "pulls" and method == "POST":
+            self.assertIsNone(self.pr)
+            self.assertEqual((data["head"], data["base"], data["draft"]), ("codex/issue-7", "main", False))
+            self.existing_pr(BOT, self.head)
+            self.pr.update(title=data["title"], body=data["body"])
+            return self.pr
+        if path == "pulls/11" and method == "PATCH":
+            self.assertEqual(set(data), {"title", "body"})
+            self.pr.update(data)
+            return self.pr
+        self.fail(f"Unexpected API call {method} {path}")
+
+    def existing_pr(self, author=OWNER, sha=MAIN):
+        self.head = sha
+        self.pr = {
+            "number": 11,
+            "node_id": "PR_11",
+            "title": "Old",
+            "body": "관련 이슈 #7 · 기존 작업",
+            "user": author,
+            "draft": False,
+            "created_at": "2026-02-01T00:00:00Z",
+            "head": {"repo": {"full_name": worker.REPO}, "sha": sha, "ref": "codex/issue-7"},
+            "base": {"ref": "main"},
+            "html_url": "https://github.com/mwy3055/transit-board/pull/11",
+        }
+
+    def test_new_work_and_retries(self):
+        for request in (CLAIM, COMMIT, PR, REVIEW):
+            result = worker.publish(request)
+            before = list(self.changes)
+            self.assertEqual(worker.publish(request), result)
+            self.assertEqual(self.changes, before)
+        self.assertEqual(self.head, HEAD)
+        self.assertEqual(self.pr["user"], BOT)
+        self.assertEqual(self.labels, {"priority:high", "codex:review"})
+        self.assertEqual(len(self.comments[7]), 2)
+
+    def test_recheck_preserves_existing_pr_and_promotes_only_on_request(self):
+        self.existing_pr()
+        worker.publish(dict(CLAIM, pr=11, head=MAIN))
+        worker.publish(dict(COMMIT, pr=11))
+        self.pr["draft"] = True
+        update = dict(PR, pr=11, body=self.pr["body"] + "\n\n변경 사항")
+        with self.assertRaisesRegex(ValueError, "Preserve"):
+            worker.publish(dict(PR, pr=11))
+        with self.assertRaisesRegex(ValueError, "explicit"):
+            worker.publish(update)
+        self.assertEqual(self.pr["title"], "Old")
+        worker.publish(dict(update, ready=True))
+        self.assertEqual(self.pr["user"], OWNER)
+        self.assertFalse(self.pr["draft"])
+        self.assertEqual(self.pr["head"]["sha"], HEAD)
+        self.assertNotIn(("POST", "pulls"), self.changes)
+
+    def test_no_change_recheck_is_idempotent_and_ignores_spoofed_marker(self):
+        self.existing_pr()
+        worker.publish(dict(CLAIM, pr=11, head=MAIN))
+        marker = "<!-- issue-worker:no-change issue=7 event=80 -->"
+        self.comments[11].append({"user": OWNER, "body": marker})
+        check = dict(REVIEW, op="no-change", head=MAIN, body="검토 완료")
+        for _ in range(2):
+            worker.publish(check)
+        self.assertEqual([c["user"] for c in self.comments[11]], [OWNER, BOT])
+        self.assertTrue(self.comments[11][1]["body"].endswith(marker))
+        self.assertEqual(self.labels, {"priority:high", "codex:review"})
+
+    def test_review_stage_only_allows_explicit_draft_recovery(self):
+        self.existing_pr(BOT)
+        worker.publish(dict(CLAIM, pr=11, head=MAIN))
+        self.labels = {"codex:review"}
+        self.pr["draft"] = True
+        ready = dict(PR, head=MAIN, pr=11, ready=True, title="Old", body=self.pr["body"])
+        with self.assertRaisesRegex(ValueError, "Cannot edit"):
+            worker.publish(dict(ready, title="Changed"))
+        worker.publish(ready)
+        self.assertFalse(self.pr["draft"])
+        self.assertNotIn(("PATCH", "pulls/11"), self.changes)
+
+    def test_recover_partial_claim_checkpoint_and_blocker(self):
+        worker.publish(CLAIM)
+        self.labels.add("codex:queued")
+        worker.publish(dict(CLAIM, main=TREE))
+        self.assertIn(f"base {MAIN}", self.comments[7][0]["body"])
+        note = dict(ISSUE, op="note", body="checkpoint")
+        worker.publish(note)
+        worker.publish(note)
+        worker.publish(dict(ISSUE, op="block", body="required check failed"))
+        self.assertEqual(len(self.comments[7]), 3)
+        self.assertEqual(self.labels, {"priority:high", "codex:blocked"})
+
+    def test_reject_invalid_or_stale_requests_before_mutation(self):
+        for request in (
+            dict(CLAIM, issue=-1),
+            dict(CLAIM, event=1),
+            dict(CLAIM, op="merge"),
+            dict(COMMIT, head="main"),
+            dict(PR, body="Closes #8"),
+            REVIEW,
+            COMMIT,
+        ):
+            with self.subTest(op=request["op"]), self.assertRaises(ValueError):
+                worker.publish(request)
+        self.events[0]["actor"] = BOT
+        with self.assertRaises(ValueError):
+            worker.publish(CLAIM)
+        self.assertEqual(self.changes, [])
+
+    def test_other_branch_fork_stale_head_or_unlinked_pr(self):
+        for key in ("branch", "repo", "sha", "body"):
+            self.existing_pr()
+            if key == "body":
+                self.pr["body"] = "Closes #17"
+            else:
+                self.pr["head"][{"branch": "ref"}.get(key, key)] = {
+                    "branch": "main",
+                    "repo": {"full_name": "fork/repo"},
+                    "sha": HEAD,
+                }[key]
+            with self.subTest(case=key), self.assertRaises(ValueError):
+                worker.publish(dict(CLAIM, head=MAIN, pr=11))
+        self.assertEqual(self.changes, [])
+
+    def test_reject_unsafe_trees(self):
+        worker.publish(CLAIM)
+        for path in ("../x", ".github/workflows/prod.yml", "a/.git/file", "/tmp/x", "a\\b", ".gitmodules"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                worker.publish(dict(COMMIT, files=[dict(FILE, path=path)]))
+        for change in ({"mode": "120000"}, {"sha": None}, {"content": "x"}):
+            with self.assertRaises(ValueError):
+                worker.publish(dict(COMMIT, files=[FILE | change]))
+        self.old_files = [{"path": FILE["path"], "mode": "040000"}]
+        with self.assertRaisesRegex(ValueError, "directories"):
+            worker.publish(COMMIT)
+        self.assertNotIn(("POST", "git/trees"), self.changes)
+
+    def test_wrong_commit_author_never_updates_ref(self):
+        worker.publish(CLAIM)
+        self.commit_author = OWNER
+        with self.assertRaisesRegex(ValueError, "identity"):
+            worker.publish(COMMIT)
+        self.assertIsNone(self.head)
+
+    def test_never_publish_when_branch_moves(self):
+        worker.publish(CLAIM)
+        with patch.object(worker, "branch_head", side_effect=[None, BLOB]):
+            with self.assertRaisesRegex(ValueError, "moved"):
+                worker.publish(COMMIT)
+        self.assertIsNone(self.head)
+
+    def test_stale_or_closed_recheck_must_not_open_new_pr(self):
+        self.existing_pr()
+        worker.publish(dict(CLAIM, pr=11, head=MAIN))
+        self.pr = None
+        before = list(self.changes)
+        for request in (COMMIT, PR, dict(PR, pr=11), dict(REVIEW, op="no-change", body="checked")):
+            with self.assertRaises(ValueError):
+                worker.publish(request)
+        self.assertEqual(self.changes, before)
+
+    def test_old_claim_not_usable_after_new_event(self):
+        worker.publish(CLAIM)
+        self.events.append(dict(self.events[0], id=81))
+        before = list(self.changes)
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            worker.publish(COMMIT)
+        with self.assertRaisesRegex(ValueError, "No matching"):
+            worker.publish(dict(COMMIT, event=81))
+        self.assertEqual(self.changes, before)
+
+    def test_existing_marker_on_next_page(self):
+        marker = "<!-- issue-worker:no-change issue=7 event=80 -->"
+        before = [{"body": "earlier", "user": OWNER}] * 100
+        posted = {"body": "ok\n\n" + marker, "user": BOT, "html_url": "link"}
+        with patch.object(worker, "repo", side_effect=[before, [posted]]) as read:
+            self.assertEqual(worker.comment_once(11, marker, "ok"), "link")
+            read.assert_called_with("issues/11/comments?per_page=100&page=2")
+
+
+class ClientTests(unittest.TestCase):
+    def test_apply_runs_only_a_fresh_owner_dispatch_on_main(self):
+        env = dict(
+            GITHUB_REPOSITORY=worker.REPO,
+            GITHUB_REF="refs/heads/main",
+            GITHUB_EVENT_NAME="workflow_dispatch",
+            GITHUB_RUN_ATTEMPT="1",
+            GITHUB_ACTOR_ID="42",
+            GITHUB_REPOSITORY_OWNER_ID="42",
+            GITHUB_TRIGGERING_ACTOR="mwy3055",
+            GITHUB_SHA=MAIN,
+            GITHUB_EVENT_PATH="event",
+        )
+        event = json.dumps({"inputs": {"request": json.dumps(CLAIM)}}).encode()
+        with (
+            patch.object(Path, "read_bytes", return_value=event),
+            patch.object(worker, "check_token"),
+            patch.object(worker, "repo", return_value={"commit": {"sha": MAIN}}),
+            patch.object(worker, "publish") as publish,
+            patch("builtins.print"),
+        ):
+            for change in (
+                {"GITHUB_REF": "refs/heads/topic"},
+                {"GITHUB_ACTOR_ID": "9"},
+                {"GITHUB_TRIGGERING_ACTOR": "guest"},
+                {"GITHUB_EVENT_NAME": "pull_request"},
+                {"GITHUB_RUN_ATTEMPT": "2"},
+                {"GITHUB_SHA": HEAD},
+            ):
+                with patch.dict(os.environ, env | change), self.assertRaises(ValueError):
+                    worker.apply()
+            publish.assert_not_called()
+            with patch.dict(os.environ, env):
+                worker.apply()
+            publish.assert_called_once_with(CLAIM)
+
+    def test_reject_delete_and_empty_index(self):
+        deletion = f":100644 000000 {BLOB} {'0' * 40} D\0app/a.kt\0".encode()
+        for diff in (b"", deletion):
+            with (
+                patch.object(worker, "git", side_effect=[MAIN.encode(), TREE.encode(), diff]),
+                self.assertRaises(ValueError),
+            ):
+                worker.staged(MAIN)
+
+    def test_plan_makes_no_writes(self):
+        with patch.object(worker, "api") as api, patch("builtins.print"):
+            worker.dispatch(COMMIT, plan=True)
+            api.assert_not_called()
+
+    def test_installation_is_restricted_to_one_repo_and_bot(self):
+        access = {"total_count": 1, "repositories": [{"id": 123, "full_name": worker.REPO}]}
+        with patch.dict(os.environ, GH_TOKEN="mock", APP_SLUG="hsk-worker", GITHUB_REPOSITORY_ID="123"):
+            with patch.object(worker, "api", side_effect=[access, BOT]):
+                worker.check_token()
+            with patch.object(worker, "api", side_effect=[access, OWNER]), self.assertRaises(ValueError):
+                worker.check_token()
+            with (
+                patch.object(worker, "api", return_value=dict(access, total_count=2)),
+                self.assertRaises(ValueError),
+            ):
+                worker.check_token()
+
+    def test_dispatch_uses_owner_auth_only_for_blobs_and_exact_run(self):
+        source = base64.b64encode(Path(worker.__file__).read_bytes()).decode()
+        calls = []
+
+        def api(path, method="GET", data=None):
+            if method == "GET":
+                if path == "user":
+                    return OWNER
+                if "/actions/workflows/" in path:
+                    return {"state": "active"}
+                if "/contents/" in path:
+                    return {"content": source}
+                self.fail(path)
+            calls.append((method, path))
+            if path.endswith("/git/blobs"):
+                self.assertEqual(base64.b64decode(data["content"]), b"\x89PNG\x00")
+                return {"sha": BLOB}
+            self.assertEqual(data["ref"], "main")
+            self.assertEqual(json.loads(data["inputs"]["request"]), COMMIT)
+            return {"workflow_run_id": 77}
+
+        context = (None, {"codex:running"}, {}, MAIN)
+        with (
+            patch.object(worker, "api", side_effect=api),
+            patch("builtins.print"),
+            patch.object(worker, "claim_context", return_value=context),
+            patch.object(worker, "current_pr", return_value=None),
+            patch.object(worker, "branch_head", return_value=None),
+            patch.object(worker, "git", return_value=b"\x89PNG\x00"),
+            patch.object(worker, "wait_for_run", side_effect=ValueError("failed")) as wait,
+        ):
+            with self.assertRaisesRegex(ValueError, "failed"):
+                worker.dispatch(COMMIT)
+            wait.assert_called_once_with(77, MAIN)
+        self.assertEqual(
+            calls,
+            [
+                ("POST", "repos/mwy3055/transit-board/git/blobs"),
+                ("POST", "repos/mwy3055/transit-board/actions/workflows/issue-worker-publish.yml/dispatches"),
+            ],
+        )
+
+    def test_skipped_failed_or_mismatched_run_is_not_success(self):
+        info = {
+            "status": "completed",
+            "conclusion": "success",
+            "head_branch": "main",
+            "head_sha": MAIN,
+            "run_attempt": 1,
+            "event": "workflow_dispatch",
+            "path": ".github/workflows/issue-worker-publish.yml",
+            "actor": OWNER,
+        }
+        jobs = {
+            "jobs": [
+                {
+                    "conclusion": "success",
+                    "steps": [{"name": "Publish as hsk-worker", "conclusion": "success"}],
+                }
+            ]
+        }
+        with patch.object(worker, "repo", side_effect=[info, jobs]):
+            worker.wait_for_run(77, MAIN)
+        for change in ({"head_sha": HEAD}, {"conclusion": "failure"}, {"run_attempt": 2}, {}):
+            with patch.object(
+                worker, "repo", side_effect=[info | change, {"jobs": [{"conclusion": "skipped"}]}]
+            ):
+                with self.assertRaises(ValueError):
+                    worker.wait_for_run(77, MAIN)
+
+
+if __name__ == "__main__":
+    unittest.main()
