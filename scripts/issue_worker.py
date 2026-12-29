@@ -1,0 +1,570 @@
+"""Queue worker client and trusted GitHub Actions publisher. See docs/issue-worker.md."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+REPO = "mwy3055/transit-board"
+OWNER = REPO.split("/")[0]
+BOT = "hsk-worker[bot]"
+BOT_ID = 374702460
+WORKFLOW = "issue-worker-publish.yml"
+STATES = {"codex:" + s for s in ("queued", "running", "review", "blocked", "done")}
+OPERATIONS = ("claim", "note", "commit", "pr", "review", "no-change", "block")
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def oid(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value)
+
+
+def api(path, method="GET", data=None):
+    # Request bodies go through stdin. Never echo tokens, event payloads or API bodies.
+    args = [
+        "gh",
+        "api",
+        "--hostname",
+        "github.com",
+        "--method",
+        method,
+        "-H",
+        "X-GitHub-Api-Version: 2026-03-10",
+        path,
+    ]
+    if data is not None:
+        args.extend(["--input", "-"])
+    result = subprocess.run(
+        args, input=json.dumps(data).encode() if data is not None else b"", capture_output=True, timeout=90
+    )
+    if result.returncode:
+        status = re.search(rb"HTTP (\d{3})", result.stderr)
+        code = status[1].decode() if status else "unknown"
+        raise ValueError(f"{method} {path} failed (HTTP {code}). Check GitHub before retrying.")
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def repo(path, method="GET", **data):
+    return api(f"repos/{REPO}/{path}", method, data or None)
+
+
+def pages(path):
+    page = 1
+    while True:
+        items = repo(f"{path}?per_page=100&page={page}")
+        yield from items
+        if len(items) < 100:
+            return
+        page += 1
+
+
+def bot(user):
+    return user and user.get("id") == BOT_ID and user.get("login") == BOT and user.get("type") == "Bot"
+
+
+def check_token():
+    require(
+        os.environ.get("GH_TOKEN") and os.environ.get("APP_SLUG") == "hsk-worker",
+        "Expected an hsk-worker installation token",
+    )
+    access = api("installation/repositories?per_page=2")
+    repos = access["repositories"]
+    require(
+        access["total_count"] == len(repos) == 1
+        and repos[0]["full_name"] == REPO
+        and str(repos[0]["id"]) == os.environ["GITHUB_REPOSITORY_ID"],
+        "Token scope does not match this repository",
+    )
+    require(bot(api("users/" + quote(BOT))), "Unexpected bot account")
+
+
+def validate_files(files):
+    require(isinstance(files, list) and files, "No staged files")
+    seen = set()
+    for entry in files:
+        require(
+            set(entry) == {"path", "mode", "sha"}
+            and oid(entry["sha"])
+            and entry["mode"] in ("100644", "100755"),
+            "Expected a regular Git blob",
+        )
+        path = entry["path"]
+        parts = path.lower().split("/")
+        require(
+            not {"", ".", "..", ".git", ".gitmodules"}.intersection(parts)
+            and parts[:2] != [".github", "workflows"]
+            and "\\" not in path
+            and not re.search(r"[\x00-\x1f\x7f]", path)
+            and path not in seen,
+            "Unsafe, duplicate or workflow path",
+        )
+        seen.add(path)
+    for path in seen:
+        require(
+            not seen.intersection(str(p) for p in Path(path).parents), "A file cannot also be a directory"
+        )
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], timeout=60)
+
+
+def staged(head):
+    require(git("rev-parse", "HEAD").decode().strip() == head, "Unexpected local HEAD")
+    tree = git("write-tree").decode().strip()
+    raw = git("diff-tree", "--no-commit-id", "--no-renames", "--no-abbrev", "-r", "--raw", "-z", head, tree)
+    records = iter(raw.split(b"\0")[:-1])
+    files = []
+    for meta in records:
+        _, mode, _, sha, status = meta.decode().split()
+        require(status in ("A", "M"), "Only additions and modifications are supported")
+        files.append({"mode": mode, "sha": sha, "path": next(records).decode()})
+    validate_files(files)
+    return tree, files
+
+
+def upload(files):
+    # These Git objects have no user attribution and create no refs or commits.
+    for sha in dict.fromkeys(entry["sha"] for entry in files):
+        encoded = base64.b64encode(git("cat-file", "blob", sha)).decode()
+        result = repo("git/blobs", "POST", encoding="base64", content=encoded)
+        require(result["sha"] == sha, "Uploaded blob differs from the staged version")
+
+
+def branch_head(branch):
+    ref = f"heads/{branch}"
+    refs = repo(f"git/matching-refs/{ref}")
+    return next((r["object"]["sha"] for r in refs if r["ref"] == f"refs/{ref}"), None)
+
+
+def check_commit(sha, request):
+    commit = repo(f"commits/{sha}")
+    require(
+        commit["sha"] == sha
+        and [p["sha"] for p in commit["parents"]] == [request["head"]]
+        and commit["commit"]["tree"]["sha"] == request["tree"]
+        and commit["commit"]["message"].rstrip() == request["message"].rstrip()
+        and bot(commit["author"])
+        and bot(commit["committer"]),
+        "Commit does not match the approved tree, parent, message and bot identity",
+    )
+
+
+def check_parent(branch, request, base):
+    parent = request["head"]
+    current = branch_head(branch)
+    if current and current != parent:
+        # A previous dispatch may already have published this exact commit.
+        check_commit(current, request)
+    if not current:
+        require(parent == base and not request.get("pr"), "Cannot create a branch from this parent")
+    return current
+
+
+def publish_commit(branch, request, base):
+    parent = request["head"]
+    current = check_parent(branch, request, base)
+    if current and current != parent:
+        return current
+    base_tree = repo(f"git/commits/{parent}")["tree"]["sha"]
+    files = request["files"]
+    require(request["tree"] != base_tree, "Empty change")
+    # A Git tree API entry can otherwise silently replace a directory with a blob.
+    previous = repo(f"git/trees/{base_tree}?recursive=1")
+    require(not previous["truncated"], "Cannot check every original path")
+    modes = {e["path"]: e["mode"] for e in previous["tree"]}
+    for entry in files:
+        path = entry["path"]
+        require(
+            modes.get(path, "100644") in ("100644", "100755")
+            and all(modes.get(str(p), "040000") == "040000" for p in Path(path).parents),
+            "Cannot replace directories, links or submodules",
+        )
+    created = repo("git/trees", "POST", base_tree=base_tree, tree=[dict(f, type="blob") for f in files])
+    require(created["sha"] == request["tree"], "Remote tree differs from the reviewed index")
+    # Leave identity and signing to GitHub, authenticated as the app installation.
+    commit = repo("git/commits", "POST", message=request["message"], tree=created["sha"], parents=[parent])
+    sha = commit["sha"]
+    check_commit(sha, request)
+    queue_event(request["issue"], request["event"])
+    require(issue_state(request["issue"]) == {"codex:running"}, "Queue state changed")
+    require(branch_head(branch) == current, "Branch moved during publication")
+    if current:
+        repo(f"git/refs/heads/{branch}", "PATCH", sha=sha, force=False)
+    else:
+        repo("git/refs", "POST", ref=f"refs/heads/{branch}", sha=sha)
+    require(branch_head(branch) == sha, "Could not verify the published branch")
+    return sha
+
+
+def links_issue(body, issue):
+    first = (body or "").partition("\n")[0].strip()
+    return re.fullmatch(rf"Closes #{issue}|관련 이슈 #{issue}(?: · .*)?", first)
+
+
+def validate(request):
+    op = request["op"]
+    require(op in OPERATIONS, "Unknown issue-worker operation")
+    for field in ("issue", "event", "pr"):
+        number = request.get(field, 1 if field == "pr" else None)
+        require(type(number) is int and number > 0, "Invalid issue, event or PR number")
+    require(oid(request["main"]), "Invalid main SHA")
+    if op in ("pr", "review", "no-change", "commit") or "pr" in request:
+        require(oid(request.get("head")), "Expected a full parent or PR head SHA")
+    if op in ("no-change", "review"):
+        require("pr" in request, "Expected a PR number")
+    if request.get("ready"):
+        require(op == "pr" and "pr" in request, "Only an existing PR can be promoted")
+    if op == "claim":
+        require(re.fullmatch(r"[\w.:-]{1,128}", request.get("run", "")), "Missing run ID")
+    if op in ("note", "block", "no-change", "pr"):
+        require(request.get("body", "").strip(), "Missing reviewed text")
+    if op == "pr":
+        require(request.get("title", "").strip(), "Missing PR title")
+        require(
+            links_issue(request["body"], request["issue"])
+            if "pr" in request
+            else request["body"].splitlines()[0] == f"Closes #{request['issue']}",
+            "PR body must start with the matching Closes line",
+        )
+    if op == "commit":
+        require(oid(request["tree"]) and request.get("message", "").strip(), "Invalid commit")
+        validate_files(request["files"])
+
+
+def issue_state(number):
+    issue = repo(f"issues/{number}")
+    require(issue["state"] == "open" and "pull_request" not in issue, "Expected an open issue")
+    return STATES.intersection(label["name"] for label in issue["labels"])
+
+
+def transition(number, source, target):
+    states = issue_state(number)
+    require(source in states and states <= {source, target}, "Unexpected queue state")
+    path = f"issues/{number}/labels"
+    if target not in states:
+        require(repo(f"labels/{quote(target)}")["name"] == target, "Missing queue label")
+        repo(path, "POST", labels=[target])
+    require(issue_state(number) == {source, target}, "Could not verify target label")
+    repo(f"{path}/{quote(source)}", "DELETE")
+    require(issue_state(number) == {target}, "Could not verify label transition")
+
+
+def find_comment(number, marker):
+    matches = [c for c in pages(f"issues/{number}/comments") if bot(c["user"]) and c["body"].endswith(marker)]
+    require(len(matches) <= 1, "Ambiguous bot comments")
+    return matches[0] if matches else None
+
+
+def comment_once(number, marker, text):
+    body = f"{text.rstrip()}\n\n{marker}"
+    existing = find_comment(number, marker)
+    if not existing:
+        posted = repo(f"issues/{number}/comments", "POST", body=body)
+        require(bot(posted["user"]), "Unexpected comment author")
+        existing = repo(f"issues/comments/{posted['id']}")
+        require(bot(existing["user"]), "Could not verify the comment author")
+    require(existing["body"] == body, "Conflicting comment for this event")
+    return existing["html_url"]
+
+
+def current_pr(issue, branch, request):
+    prs = repo(f"pulls?state=open&head={quote(OWNER + ':' + branch, safe='')}")
+    require(len(prs) <= 1, "Multiple open PRs for this branch")
+    if not prs:
+        require("pr" not in request, "The expected PR is no longer open")
+        return None
+    pr = prs[0]
+    require(
+        pr["base"]["ref"] == "main"
+        and pr["head"]["ref"] == branch
+        and (pr["head"]["repo"] or {}).get("full_name") == REPO
+        and (bot(pr["user"]) or pr["user"]["login"] == OWNER)
+        and links_issue(pr["body"], issue),
+        "Unexpected PR owner, repository, base, branch or issue link",
+    )
+    require(
+        pr["number"] == request.get("pr")
+        or (request["op"] == "pr" and "pr" not in request and bot(pr["user"])),
+        "Specify the existing PR explicitly",
+    )
+    if request["op"] != "commit":
+        require(pr["head"]["sha"] == request["head"], "PR head changed")
+    return pr
+
+
+def publish_pr(branch, request, pr):
+    desired = {"title": request["title"], "body": request["body"]}
+    require(branch_head(branch) == request["head"], "PR branch moved")
+    if not pr:
+        pr = repo("pulls", "POST", head=branch, base="main", draft=False, **desired)
+        require(bot(pr["user"]), "Unexpected new PR author")
+    number = pr["number"]
+    require(
+        pr["body"].splitlines()[0] == desired["body"].splitlines()[0], "Preserve the existing PR issue link"
+    )
+    if pr["draft"]:
+        require(
+            request.get("ready") is True and number == request.get("pr"),
+            "Draft promotion requires explicit approval",
+        )
+    if any(pr[k] != v for k, v in desired.items()):
+        require(number == request.get("pr"), "Conflicting PR already exists")
+        require(issue_state(request["issue"]) == {"codex:running"}, "Cannot edit a PR in review")
+        repo(f"pulls/{number}", "PATCH", **desired)
+    if pr["draft"]:
+        query = """mutation($id: ID!) {
+          markPullRequestReadyForReview(input: {pullRequestId: $id}) {
+            pullRequest { isDraft }
+          }
+        }"""
+        response = api("graphql", "POST", {"query": query, "variables": {"id": pr["node_id"]}})
+        require(not response.get("errors"), "Draft promotion failed")
+    actual = current_pr(request["issue"], branch, dict(request, pr=number))
+    require(
+        not actual["draft"] and all(actual[k] == v for k, v in desired.items()),
+        "Could not verify PR contents or review readiness",
+    )
+    return actual["html_url"]
+
+
+def queue_event(issue, event):
+    latest = None
+    for item in pages(f"issues/{issue}/events"):
+        if item["event"] == "labeled" and item["label"]["name"] == "codex:queued":
+            latest = item
+    require(latest and latest["id"] == event, "Stale or missing queue event")
+    actor = latest["actor"]
+    require(actor and actor["type"] == "User", "Missing human queue approval")
+    if actor["login"] != OWNER:
+        access = repo("collaborators/" + quote(actor["login"], safe="") + "/permission")
+        require(access["permission"] in ("admin", "maintain", "write"), "Untrusted queue actor")
+    return latest
+
+
+def claim_context(request):
+    issue, event, op = request["issue"], request["event"], request["op"]
+    latest = queue_event(issue, event)
+    states = issue_state(issue)
+    key = f"issue={issue} event={event}"
+    claim_marker = f"<!-- issue-worker:claim {key} -->"
+    claim = find_comment(issue, claim_marker)
+    base = request["main"]
+    if claim:
+        match = re.search(r" · base ([a-f0-9]{40}) · ", claim["body"])
+        require(match, "Cannot verify the original base")
+        base = match[1]
+    if op != "claim":
+        require(claim, "No matching bot claim")
+        original_pr = re.search(rf"https://github\.com/{REPO}/pull/([1-9][0-9]*) · head ", claim["body"])
+        if original_pr and (op not in ("note", "block") or "pr" in request):
+            require(request.get("pr") == int(original_pr[1]), "Preserve the requeued PR")
+        if op == "no-change":
+            require(
+                original_pr and f" · head {request['head']}" in claim["body"],
+                "No-change requires the original requeue head",
+            )
+    return latest, states, claim, base
+
+
+def publish(request):
+    validate(request)
+    issue, event, op = request["issue"], request["event"], request["op"]
+    branch = f"codex/issue-{issue}"
+    latest, states, claim, base = claim_context(request)
+    key = f"issue={issue} event={event}"
+    if op == "claim":
+        require(
+            states in ({"codex:queued"}, {"codex:queued", "codex:running"}, {"codex:running"}),
+            "Issue is not queued",
+        )
+        require(claim or states == {"codex:queued"}, "Another worker owns this issue")
+        pr = current_pr(issue, branch, request)
+        utc = claim["body"].split(" · ")[0] if claim else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        details = f"{utc} · 이슈 #{issue} · run {request['run']} · base {base} · {branch}"
+        if pr:
+            require(latest["created_at"] > pr["created_at"], "Need a requeue after PR creation")
+            details += f"\n\n{pr['html_url']} · head {request['head']}"
+        else:
+            require(not branch_head(branch), "Work branch already exists")
+        url = comment_once(issue, f"<!-- issue-worker:claim {key} -->", details)
+        if "codex:queued" in states:
+            transition(issue, "codex:queued", "codex:running")
+        return url
+
+    target = {"block": "codex:blocked", "review": "codex:review", "no-change": "codex:review"}.get(op)
+    recovering_draft = op == "pr" and request.get("ready") is True and states == {"codex:review"}
+    finishing = target and states in ({target}, {"codex:running", target})
+    require(states == {"codex:running"} or finishing or recovering_draft, "Issue is not owned by this run")
+
+    marker = f"<!-- issue-worker:{op} {key} -->"
+    if op == "block" or (op == "note" and "pr" not in request):
+        number, body = issue, request["body"]
+    else:
+        pr = current_pr(issue, branch, request)
+        if op == "commit":
+            return publish_commit(branch, request, base)
+        if op == "pr":
+            return publish_pr(branch, request, pr)
+        require(pr and not pr["draft"], "Expected a ready PR")
+        if op == "review":
+            number, body = issue, f"검토 준비 완료 · {pr['html_url']} · {request['head']}"
+        else:
+            number, body = pr["number"], request["body"]
+    if op == "note":
+        digest = hashlib.sha256(body.encode()).hexdigest()[:20]
+        marker = f"<!-- issue-worker:note {key} id={digest} -->"
+    if states != {"codex:running"}:
+        require(find_comment(number, marker), "State changed before this operation")
+    url = comment_once(number, marker, body)
+    if target and "codex:running" in states:
+        queue_event(issue, event)
+        if op != "block":
+            require(not current_pr(issue, branch, request)["draft"], "PR returned to draft")
+        transition(issue, "codex:running", target)
+    return url
+
+
+def apply():
+    env = os.environ
+    require(
+        env["GITHUB_REPOSITORY"] == REPO
+        and env["GITHUB_REF"] == "refs/heads/main"
+        and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+        and env["GITHUB_RUN_ATTEMPT"] == "1"
+        and env["GITHUB_ACTOR_ID"] == env["GITHUB_REPOSITORY_OWNER_ID"]
+        and env["GITHUB_TRIGGERING_ACTOR"] == OWNER,
+        "Not an owner dispatch from main",
+    )
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
+    request = json.loads(event["inputs"]["request"])
+    check_token()
+    require(
+        request["main"] == env["GITHUB_SHA"] == repo("branches/main")["commit"]["sha"],
+        "Stale publisher revision",
+    )
+    print(publish(request))
+
+
+def wait_for_run(run, revision):
+    end = time.monotonic() + 420
+    while time.monotonic() < end:
+        info = repo(f"actions/runs/{run}")
+        require(
+            info["head_sha"] == revision
+            and info["head_branch"] == "main"
+            and info["event"] == "workflow_dispatch"
+            and info["actor"]["login"] == OWNER
+            and info["path"] == f".github/workflows/{WORKFLOW}"
+            and info["run_attempt"] == 1,
+            "Unexpected publisher run",
+        )
+        if info["status"] == "completed":
+            require(info["conclusion"] == "success", "Publication did not succeed")
+            jobs = repo(f"actions/runs/{run}/jobs")["jobs"]
+            require(
+                len(jobs) == 1
+                and jobs[0]["conclusion"] == "success"
+                and any(
+                    s["name"] == "Publish as hsk-worker" and s["conclusion"] == "success"
+                    for s in jobs[0]["steps"]
+                ),
+                "Publisher was skipped",
+            )
+            return
+        time.sleep(5)
+    raise ValueError("Run still pending. Verify its outcome before taking further action.")
+
+
+def dispatch(request, plan=False):
+    validate(request)
+    payload = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
+    require(len(payload.encode()) <= 65000, "Request too large for workflow_dispatch")
+    if plan:
+        print("Plan only:", request["op"], request["issue"], request.get("tree", ""))
+        return
+    require(api("user")["login"] == OWNER, "Only the repository owner may dispatch")
+    workflow = repo(f"actions/workflows/{WORKFLOW}")
+    require(workflow["state"] == "active", "Publisher is not enabled")
+    source = repo(f"contents/scripts/issue_worker.py?ref={request['main']}")
+    require(
+        base64.b64decode(source["content"]) == Path(__file__).read_bytes(),
+        "Use the trusted publisher at the current main SHA",
+    )
+    if request["op"] == "commit":
+        # Recheck approval and ownership before even uploading unreferenced blobs.
+        _, states, _, base = claim_context(request)
+        require(states == {"codex:running"}, "Issue is no longer running")
+        branch = f"codex/issue-{request['issue']}"
+        current_pr(request["issue"], branch, request)
+        current = check_parent(branch, request, base)
+        if current and current != request["head"]:
+            print(f"Already published https://github.com/{REPO}/commit/{current}")
+            return
+        upload(request["files"])
+    # API 2026-03-10 returns the exact run ID. Never guess by listing recent runs.
+    response = repo(
+        f"actions/workflows/{WORKFLOW}/dispatches", "POST", ref="main", inputs={"request": payload}
+    )
+    require(response and response.get("workflow_run_id"), "Unconfirmed dispatch. Check Actions.")
+    run = response["workflow_run_id"]
+    print(f"https://github.com/{REPO}/actions/runs/{run}", flush=True)
+    wait_for_run(run, request["main"])
+    if request["op"] == "commit":
+        sha = branch_head(f"codex/issue-{request['issue']}")
+        require(sha, "Work branch not found")
+        check_commit(sha, request)
+        print(f"https://github.com/{REPO}/commit/{sha}")
+    elif request["op"] == "pr":
+        pr = current_pr(request["issue"], f"codex/issue-{request['issue']}", request)
+        require(pr and not pr["draft"], "PR not verified")
+        print(pr["html_url"])
+
+
+def main():
+    if sys.argv[1:] == ["--apply"]:
+        apply()
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("op", choices=OPERATIONS)
+    parser.add_argument("issue", type=int)
+    parser.add_argument("--event", type=int, required=True, help="codex:queued label event ID")
+    parser.add_argument("--run", help="worker run ID for the original claim")
+    parser.add_argument("--pr", type=int, help="existing PR number")
+    parser.add_argument("--head", help="reviewed parent or PR head (full SHA)")
+    parser.add_argument("--message", help="commit message")
+    parser.add_argument("--title", help="PR title")
+    parser.add_argument("--body-file", type=Path, help="file with approved Markdown")
+    parser.add_argument("--ready", action="store_true", help="promote a verified worker draft")
+    parser.add_argument("--plan", action="store_true", help="check locally without publishing")
+    args = vars(parser.parse_args())
+    plan = args.pop("plan")
+    body = args.pop("body_file")
+    request = {k: v for k, v in args.items() if v is not None}
+    if body:
+        request["body"] = body.read_text(encoding="utf-8").rstrip()
+    if request["op"] == "commit":
+        require(oid(request.get("head")), "Expected full parent SHA")
+        request["tree"], request["files"] = staged(request["head"])
+    request["main"] = repo("branches/main")["commit"]["sha"]
+    dispatch(request, plan)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+        # Include our fixed diagnostics, never raw HTTP/event data or credentials.
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        sys.exit(f"Publication stopped. Reconcile before retrying. {reason}")
