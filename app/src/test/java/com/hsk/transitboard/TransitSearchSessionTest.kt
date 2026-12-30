@@ -1,11 +1,15 @@
 package com.hsk.transitboard
 
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.ui.unit.dp
 import com.hsk.transitboard.data.bus.FakeTransitSearchRepository
 import com.hsk.transitboard.data.bus.RouteBusPosition
 import com.hsk.transitboard.data.bus.RouteMarker
+import com.hsk.transitboard.data.bus.RoutePoint
 import com.hsk.transitboard.data.bus.TransitRouteCandidate
 import com.hsk.transitboard.data.bus.TransitSearchRepository
 import com.hsk.transitboard.data.bus.TransitSearchResults
+import com.hsk.transitboard.data.bus.routeMarkers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -93,6 +97,78 @@ class TransitSearchSessionTest {
     }
 
     @Test
+    fun `moving bus follows the two actual stop centers while scrolling past a wrapped row`() {
+        fun row(number: Int, top: Int, height: Int) = object : LazyListItemInfo {
+            override val index = number
+            override val key = number
+            override val offset = top
+            override val size = height
+        }
+        val heights = intArrayOf(80, 120)
+        val visible = listOf(row(0, -20, 80), row(1, 60, 120))
+        assertEquals(20f, RoutePoint(0).centerY(visible, heights))
+        assertEquals(45f, RoutePoint(0, .25).centerY(visible, heights))
+        assertEquals(95f, RoutePoint(0, .75).centerY(visible, heights))
+        assertEquals(120f, RoutePoint(1).centerY(visible, heights))
+        assertEquals(45f, RoutePoint(0, .25).centerY(visible.take(1), heights))
+        assertEquals(25f, RoutePoint(0, .75).centerY(listOf(row(1, -10, 120)), heights))
+        assertEquals(30f, RoutePoint(0, .75).centerY(listOf(row(1, 0, 120)), IntArray(2)))
+        assertNull(RoutePoint(0, .25).centerY(emptyList(), heights))
+    }
+
+    @Test
+    fun `a shared position adds just the number to the bus icon at stops and between them`() = runTest {
+        val route = sample.search("104").routes.single()
+        val stops = sample.getStopsForRoute(route).mapIndexed { i, stop -> stop.copy(routeOrder = i + 1) }
+        val markers = stops.routeMarkers(listOf(
+            RouteBusPosition(2, "a", atStop = true),
+            RouteBusPosition(2, "b", atStop = true),
+            RouteBusPosition(2, "c", sectionProgress = .75),
+            RouteBusPosition(2, "d", sectionProgress = .75),
+            RouteBusPosition(3, "e", sectionProgress = .25),
+            RouteBusPosition(4, "f", atStop = true),
+        ))
+        assertEquals(mapOf(
+            RoutePoint(0, .75) to "2",
+            RoutePoint(1) to "2",
+            RoutePoint(1, .25) to null,
+            RoutePoint(3) to null,
+        ), markers.mapValues { (_, marker) -> BusBadgeLayout(marker.count).countText })
+    }
+
+    @Test
+    fun `single and grouped badges align on the left of the line and clear the largest stop dot`() {
+        val single = BusBadgeLayout(1)
+        val group = BusBadgeLayout(12)
+        assertEquals("12", group.countText)
+        assertTrue(group.width > single.width)
+        assertEquals(single.left + single.width, group.left + group.width)
+        for (badge in listOf(single, group)) {
+            assertTrue(badge.left >= 0.dp)
+            assertTrue(badge.left + badge.width <= routeLineX - 9.dp)
+        }
+        assertTrue(group.zIndex > single.zIndex)
+    }
+
+    @Test
+    fun `close buses keep separate positions in one column even across a shared stop`() = runTest {
+        val route = sample.search("104").routes.single()
+        val stops = sample.getStopsForRoute(route).mapIndexed { i, stop -> stop.copy(routeOrder = i + 1) }
+        val markers = stops.routeMarkers(listOf(
+            RouteBusPosition(2, "a", sectionProgress = .92),
+            RouteBusPosition(2, "b", atStop = true),
+            RouteBusPosition(2, "c", atStop = true),
+            RouteBusPosition(3, "d", sectionProgress = .08),
+            RouteBusPosition(3, "e", sectionProgress = .081),
+        ))
+        assertEquals(listOf(RoutePoint(0, .92), RoutePoint(1), RoutePoint(1, .08), RoutePoint(1, .081)),
+            markers.keys.toList())
+        val badges = markers.values.map { BusBadgeLayout(it.count) }
+        assertEquals(listOf(null, "2", null, null), badges.map { it.countText })
+        assertEquals(1, badges.map { it.left + it.width }.distinct().size)
+    }
+
+    @Test
     fun `refresh removes stale markers on failure then recovers and stops when cancelled`() = runTest {
         val route = sample.search("104").routes.single()
         val stops = sample.getStopsForRoute(route).mapIndexed { i, stop -> stop.copy(routeOrder = i + 1) }
@@ -110,12 +186,12 @@ class TransitSearchSessionTest {
             pollBusLocations(route, stops, repository, StandardTestDispatcher(testScheduler)) { updates += it }
         }
         runCurrent()
-        assertEquals(mapOf(0 to RouteMarker(1, null)), updates.last().markers)
+        assertEquals(mapOf(RoutePoint(0) to RouteMarker(1, null)), updates.last().markers)
         advanceTimeBy(30_001)
         assertTrue(updates.last().markers.isEmpty())
         assertFalse(updates.last().refreshing)
         advanceTimeBy(60_000)
-        assertEquals(mapOf(2 to RouteMarker(1, null)), updates.last().markers)
+        assertEquals(mapOf(RoutePoint(2) to RouteMarker(1, null)), updates.last().markers)
         advanceTimeBy(45_000)
         assertEquals("위치 조회 시간 초과", updates.last().status)
         job.cancelAndJoin()

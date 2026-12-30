@@ -143,7 +143,12 @@ class GbisBusStopDataStore(
 
     internal suspend fun routePositions(routeId: String): List<RouteBusPosition> =
         fetchBusLocations(routeId).map {
-            RouteBusPosition(it.stationOrder, it.vehicleId ?: it.plateNumber, stopId = it.stationId)
+            RouteBusPosition(
+                order = it.stationOrder,
+                vehicleId = it.vehicleId ?: it.plateNumber,
+                stopId = it.stationId,
+                vehicleLocation = geoCoordinateOrNull(it.latitude, it.longitude),
+            )
         }
 
     private suspend fun fetchBusLocations(routeId: String): List<GbisBusLocation> =
