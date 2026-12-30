@@ -41,7 +41,9 @@ GitHub가 자동으로 서명하면 커미터가 `web-flow`로 기록될 수 있
 python3 -I -B "$publisher" pr "$issue" --event "$event" --head "$head" --title "$title" --body-file "$description"
 ```
 
-생성된 PR 번호를 `pr`에 넣는다. 실제 PR의 작성자, 브랜치, SHA, 테스트 결과, 본문과 검토 준비 상태를 확인한 다음에만 아래 명령으로 이슈에 링크를 남기고 `codex:review`로 전환한다.
+봇이 작성한 PR의 본문과 검토 준비 상태를 확인하면 게시 도구가 저장소 소유자 `mwy3055`에게 리뷰를 요청한다. 기존 리뷰어는 유지한다. 이미 요청이 대기 중이거나 소유자가 현재 커밋을 승인했거나 변경을 요청했다면 다시 알리지 않는다. 소유자가 직접 작성한 기존 PR에는 본인 리뷰를 요청하지 않는다.
+
+생성된 PR 번호를 `pr`에 넣는다. 실제 PR의 작성자, 브랜치, SHA, 테스트 결과, 본문과 검토 준비 상태를 확인한 다음에만 아래 명령으로 이슈에 링크를 남기고 `codex:review`로 전환한다. PR 생성 직후 중단된 경우에도 `review`가 누락된 요청을 보완한다. 리뷰 요청을 확인하지 못하면 이슈를 전환하지 않고 중단한다. 기존 PR과 워크플로 실행 결과를 확인한 뒤 같은 PR에서 복구한다.
 
 ```bash
 python3 -I -B "$publisher" review "$issue" --event "$event" --pr "$pr" --head "$head"

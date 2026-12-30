@@ -334,6 +334,34 @@ def current_pr(issue, branch, request):
     return pr
 
 
+def owner_requested(pr):
+    return any(user["login"] == OWNER for user in pr["requested_reviewers"])
+
+
+def ensure_owner_review(pr):
+    # Legacy PRs can be authored by the owner, who cannot review their own PR.
+    if not bot(pr["user"]) or owner_requested(pr):
+        return
+    number, head = pr["number"], pr["head"]["sha"]
+    # GitHub removes a reviewer from the pending list once they submit a review.
+    if any(
+        (review["user"] or {}).get("login") == OWNER
+        and review["commit_id"] == head
+        and review["state"] in ("APPROVED", "CHANGES_REQUESTED")
+        for review in pages(f"pulls/{number}/reviews")
+    ):
+        return
+    updated = repo(f"pulls/{number}/requested_reviewers", "POST", reviewers=[OWNER])
+    require(
+        updated["number"] == number
+        and updated["head"]["sha"] == head
+        and updated["state"] == "open"
+        and not updated["draft"]
+        and owner_requested(updated),
+        "Could not verify the owner review request",
+    )
+
+
 def publish_pr(branch, request, pr):
     desired = {"title": request["title"], "body": request["body"]}
     require(branch_head(branch) == request["head"], "PR branch moved")
@@ -366,6 +394,7 @@ def publish_pr(branch, request, pr):
         not actual["draft"] and all(actual[k] == v for k, v in desired.items()),
         "Could not verify PR contents or review readiness",
     )
+    ensure_owner_review(actual)
     return actual["html_url"]
 
 
@@ -449,6 +478,9 @@ def publish(request):
             return publish_pr(branch, request, pr)
         require(pr and not pr["draft"], "Expected a ready PR")
         if op == "review":
+            # Recover an interruption between creating the PR and requesting review.
+            if states == {"codex:running"}:
+                ensure_owner_review(pr)
             number, body = issue, f"검토 준비 완료 · {pr['html_url']} · {request['head']}"
         else:
             number, body = pr["number"], request["body"]

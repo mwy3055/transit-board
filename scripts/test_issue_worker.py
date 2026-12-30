@@ -36,6 +36,7 @@ class PublisherTests(unittest.TestCase):
         ]
         self.labels = {"codex:queued", "priority:high"}
         self.pr = None
+        self.reviews = []
         self.head = None
         self.created_commit = {"sha": HEAD}
         self.commit = {
@@ -130,6 +131,16 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(set(data), {"title", "body"})
             self.pr.update(data)
             return self.pr
+        if path == "pulls/11/reviews?per_page=100&page=1" and method == "GET":
+            return self.reviews[:100]
+        if path == "pulls/11/reviews?per_page=100&page=2" and method == "GET":
+            return self.reviews[100:]
+        if path == "pulls/11/requested_reviewers" and method == "POST":
+            self.assertEqual(data, {"reviewers": ["mwy3055"]})
+            self.assertEqual(self.pr["user"], BOT)
+            self.assertFalse(self.pr["draft"])
+            self.pr["requested_reviewers"].append(OWNER)
+            return self.pr
         self.fail(f"Unexpected API call {method} {path}")
 
     def existing_pr(self, author=OWNER, sha=MAIN):
@@ -140,6 +151,8 @@ class PublisherTests(unittest.TestCase):
             "title": "Old",
             "body": "관련 이슈 #7 · 기존 작업",
             "user": author,
+            "state": "open",
+            "requested_reviewers": [],
             "draft": False,
             "created_at": "2026-02-01T00:00:00Z",
             "head": {"repo": {"full_name": worker.REPO}, "sha": sha, "ref": "codex/issue-7"},
@@ -155,6 +168,8 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(self.changes, before)
         self.assertEqual(self.head, HEAD)
         self.assertEqual(self.pr["user"], BOT)
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
+        self.assertEqual(self.changes.count(("POST", "pulls/11/requested_reviewers")), 1)
         self.assertEqual(self.labels, {"priority:high", "codex:review"})
         self.assertEqual(len(self.comments[7]), 2)
 
@@ -171,6 +186,7 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.pr["title"], "Old")
         worker.publish(dict(update, ready=True))
         self.assertEqual(self.pr["user"], OWNER)
+        self.assertEqual(self.pr["requested_reviewers"], [])
         self.assertFalse(self.pr["draft"])
         self.assertEqual(self.pr["head"]["sha"], HEAD)
         self.assertNotIn(("POST", "pulls"), self.changes)
@@ -197,7 +213,65 @@ class PublisherTests(unittest.TestCase):
             worker.publish(dict(ready, title="Changed"))
         worker.publish(ready)
         self.assertFalse(self.pr["draft"])
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
         self.assertNotIn(("PATCH", "pulls/11"), self.changes)
+
+    def test_recovery_requests_only_owner_without_replacing_other_reviewers(self):
+        self.existing_pr(BOT, HEAD)
+        worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        other = {"login": "other"}
+        self.pr["requested_reviewers"] = [other]
+        self.reviews = [
+            {"user": OWNER, "commit_id": MAIN, "state": "APPROVED"},
+            {"user": OWNER, "commit_id": HEAD, "state": "DISMISSED"},
+            {"user": other, "commit_id": HEAD, "state": "APPROVED"},
+        ]
+        worker.publish(dict(REVIEW, reviewers=["other"]))
+        self.assertEqual(self.pr["requested_reviewers"], [other, OWNER])
+        self.assertIn("codex:review", self.labels)
+
+    def test_already_reviewed_head_does_not_notify_owner_again(self):
+        self.existing_pr(BOT, HEAD)
+        worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        self.reviews = [{"user": None}] * 100
+        for state in ("CHANGES_REQUESTED", "APPROVED"):
+            self.reviews[100:] = [{"user": OWNER, "commit_id": HEAD, "state": state}]
+            worker.publish(dict(PR, pr=11, body=self.pr["body"]))
+        worker.publish(REVIEW)
+        self.assertNotIn(("POST", "pulls/11/requested_reviewers"), self.changes)
+        self.assertIn("codex:review", self.labels)
+
+    def test_review_request_must_still_match_ready_head(self):
+        self.existing_pr(BOT, HEAD)
+        for change in ({"head": {"sha": MAIN}}, {"draft": True}, {"state": "closed"}, {"number": 12}):
+            response = self.pr | {"requested_reviewers": [OWNER]} | change
+            with (
+                self.subTest(change=change),
+                patch.object(worker, "repo", return_value=response),
+                patch.object(worker, "pages", return_value=[]),
+                self.assertRaisesRegex(ValueError, "review request"),
+            ):
+                worker.ensure_owner_review(self.pr)
+
+    def test_unconfirmed_request_stops_before_handoff_and_reuses_existing_pr(self):
+        worker.publish(CLAIM)
+        worker.publish(COMMIT)
+
+        def unconfirmed(path, method="GET", data=None):
+            if path.endswith("/requested_reviewers"):
+                return self.pr
+            return self.api(path, method, data)
+
+        with patch.object(worker, "api", side_effect=unconfirmed):
+            for request in (PR, REVIEW):
+                with self.assertRaisesRegex(ValueError, "owner review request"):
+                    worker.publish(request)
+                self.assertIn("codex:running", self.labels)
+                self.assertEqual(len(self.comments[7]), 1)
+        worker.publish(PR)
+        worker.publish(REVIEW)
+        self.assertEqual(self.changes.count(("POST", "pulls")), 1)
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
 
     def test_recover_partial_claim_checkpoint_and_blocker(self):
         worker.publish(CLAIM)
