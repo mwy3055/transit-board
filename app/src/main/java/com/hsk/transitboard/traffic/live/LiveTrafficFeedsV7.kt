@@ -160,13 +160,15 @@ class SeoulRailFeed(
                     .groupBy { it.text("trainNo") }.values.map { records ->
                         records.maxBy { parseTrafficTime(it.text("recptnDt"))!! }
                     }
+                val trainsByStation = fresh.groupBy { it.text("updnLine") to normalizeStation(it.text("statnNm")) }
                 selected.map { leg ->
-                    val names = leg.stops.map { normalizeStation(it.name) }.toSet()
-                    val trains = fresh.filter { it.text("updnLine") == leg.direction && normalizeStation(it.text("statnNm")) in names }
+                    // The leg is already in travel order, including trips across a circular line's starting point.
+                    val trains = leg.stops.map { normalizeStation(it.name) }.distinct()
+                        .flatMap { station -> trainsByStation[leg.direction to station].orEmpty() }
                     SourceObservation(line + " · " + leg.directionLabel,
                         if (trains.isEmpty()) "최근 3분 이내에 받은 이용 구간의 열차 위치가 없어요."
                         else "이용 구간 열차 위치 " + trains.size + "건 · " +
-                            trains.sortedByDescending { it.text("recptnDt") }.joinToString(", ") { it.text("statnNm") },
+                            trains.joinToString(", ") { it.text("statnNm") },
                         trains.mapNotNull { parseTrafficTime(it.text("recptnDt")) }.minOrNull())
                 }
             }
