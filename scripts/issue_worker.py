@@ -243,7 +243,45 @@ def links_issue(body, issue):
     return re.fullmatch(rf"Closes #{issue}|관련 이슈 #{issue}(?: · .*)?", first)
 
 
-def validate(request):
+def claim_id(issue, event, run):
+    require(re.fullmatch(r"[\w.:-]{1,128}", run), "Invalid run ID")
+    return hashlib.sha256(f"{issue}:{event}:{run}".encode()).hexdigest()[:20]
+
+
+# Guard common accidental disclosures before dispatch and again before writing.
+# Review the meaning of the text and every attachment separately.
+PRIVATE_TEXT = re.compile(
+    r"(?i)github_pat_|gh[pousr]_[a-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|\b(?:authorization|password|gh_token|github_token|api[_-]?key)\s*[:=]\s*\S"
+    r"|\bbearer\s+\S+|(?:^|\W)(?:/(?:home|Users|root|workspace|tmp|mnt)/|[a-z]:[\\/])"
+    r"|-XX:|-Xmx\d|Traceback \(most recent call last\)"
+    r"|(?:실행|세션|\brun|\bsession)[ _-]?id\s*[:=]\s*\S"
+    r"|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+)
+
+
+def check_public_text(text, request):
+    # GitHub-hosted attachments use UUIDs. Comparison images can predate this head.
+    public = re.sub(r"https://github\.com/user-attachments/assets/[0-9a-f-]{36}\b", "", text)
+    require(not PRIVATE_TEXT.search(public), "Remove private details from public text")
+    if request["op"] == "pr":
+        public = re.sub(
+            rf"https://raw\.githubusercontent\.com/{REPO}/[0-9a-f]{{40}}/(?=docs/screenshots/)",
+            "",
+            public,
+        )
+    # Avoid publishing arbitrary object IDs, including trees from failed uploads.
+    allowed = {request["main"]}
+    if request["op"] in ("pr", "no-change") or (request["op"] == "note" and "pr" in request):
+        allowed.add(request["head"])
+    require(
+        all(sha in allowed for sha in re.findall(r"(?i)(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])", public)),
+        "Use short public commit references or verified base/head SHAs",
+    )
+
+
+def prepare_request(request):
+    request = request.copy()
     op = request["op"]
     require(op in OPERATIONS, "Unknown issue-worker operation")
     for field in ("issue", "event", "pr"):
@@ -256,8 +294,15 @@ def validate(request):
         require("pr" in request, "Expected a PR number")
     if request.get("ready"):
         require(op == "pr" and "pr" in request, "Only an existing PR can be promoted")
+    if "run" in request:
+        require(op == "claim" and "claim_id" not in request, "Unexpected run ID")
+        request["claim_id"] = claim_id(request["issue"], request["event"], request.pop("run"))
     if op == "claim":
-        require(re.fullmatch(r"[\w.:-]{1,128}", request.get("run", "")), "Missing run ID")
+        require(re.fullmatch(r"[0-9a-f]{20}", request.get("claim_id", "")), "Missing claim ID")
+        require(("pr" in request) == ("head" in request), "Include both PR and head for a recheck")
+    for field in ("title", "body", "message"):
+        if field in request:
+            check_public_text(request[field], request)
     if op in ("note", "block", "no-change", "pr"):
         require(request.get("body", "").strip(), "Missing reviewed text")
     if op == "pr":
@@ -271,6 +316,7 @@ def validate(request):
     if op == "commit":
         require(oid(request["tree"]) and request.get("message", "").strip(), "Invalid commit")
         validate_files(request["files"])
+    return request
 
 
 def issue_state(number):
@@ -412,6 +458,32 @@ def queue_event(issue, event):
     return latest
 
 
+def read_claim(body, issue, event):
+    """Read the public recovery record. Only called for a verified bot comment."""
+    suffix = f"\n\n<!-- issue-worker:claim issue={issue} event={event} -->"
+    require(body.endswith(suffix), "Unexpected claim marker")
+    text = body.removesuffix(suffix)
+    source = re.search(
+        r"\n\n<!-- issue-worker:source id=([a-f0-9]{20}) base=([a-f0-9]{40})"
+        r"(?: pr=([1-9][0-9]*) head=([a-f0-9]{40}))? -->\Z",
+        text,
+    )
+    if source:
+        identifier, base, number, head = source.groups()
+    else:
+        # Recover old claims in place. Never copy their original text to a new comment.
+        old = re.fullmatch(
+            rf"\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ · 이슈 #{issue} · run ([\w.:-]+)"
+            rf" · base ([a-f0-9]{{40}}) · codex/issue-{issue}"
+            rf"(?:\n\nhttps://github\.com/{REPO}/pull/([1-9][0-9]*) · head ([a-f0-9]{{40}}))?",
+            text,
+        )
+        require(old, "Cannot verify the original claim")
+        run, base, number, head = old.groups()
+        identifier = claim_id(issue, event, run)
+    return identifier, base, int(number) if number else None, head
+
+
 def claim_context(request):
     issue, event, op = request["issue"], request["event"], request["op"]
     latest = queue_event(issue, event)
@@ -421,24 +493,25 @@ def claim_context(request):
     claim = find_comment(issue, claim_marker)
     base = request["main"]
     if claim:
-        match = re.search(r" · base ([a-f0-9]{40}) · ", claim["body"])
-        require(match, "Cannot verify the original base")
-        base = match[1]
-    if op != "claim":
-        require(claim, "No matching bot claim")
-        original_pr = re.search(rf"https://github\.com/{REPO}/pull/([1-9][0-9]*) · head ", claim["body"])
-        if original_pr and (op not in ("note", "block") or "pr" in request):
-            require(request.get("pr") == int(original_pr[1]), "Preserve the requeued PR")
-        if op == "no-change":
+        identifier, base, original_pr, original_head = read_claim(claim["body"], issue, event)
+        if op == "claim":
             require(
-                original_pr and f" · head {request['head']}" in claim["body"],
-                "No-change requires the original requeue head",
+                request["claim_id"] == identifier
+                and request.get("pr") == original_pr
+                and request.get("head") == original_head,
+                "Conflicting claim for this event",
             )
+        elif original_pr and (op not in ("note", "block") or "pr" in request):
+            require(request.get("pr") == original_pr, "Preserve the requeued PR")
+        if op == "no-change":
+            require(original_head == request["head"], "No-change requires the original requeue head")
+    else:
+        require(op == "claim", "No matching bot claim")
     return latest, states, claim, base
 
 
 def publish(request):
-    validate(request)
+    request = prepare_request(request)
     issue, event, op = request["issue"], request["event"], request["op"]
     branch = f"codex/issue-{issue}"
     latest, states, claim, base = claim_context(request)
@@ -450,14 +523,19 @@ def publish(request):
         )
         require(claim or states == {"codex:queued"}, "Another worker owns this issue")
         pr = current_pr(issue, branch, request)
-        utc = claim["body"].split(" · ")[0] if claim else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        details = f"{utc} · 이슈 #{issue} · run {request['run']} · base {base} · {branch}"
+        source = f"id={request['claim_id']} base={base}"
         if pr:
             require(latest["created_at"] > pr["created_at"], "Need a requeue after PR creation")
-            details += f"\n\n{pr['html_url']} · head {request['head']}"
+            details = f"이슈 #{issue}에 연결된 PR #{pr['number']} 재검토를 시작합니다."
+            source += f" pr={pr['number']} head={request['head']}"
         else:
             require(not branch_head(branch), "Work branch already exists")
-        url = comment_once(issue, f"<!-- issue-worker:claim {key} -->", details)
+            details = f"이슈 #{issue} 작업을 시작합니다."
+        if claim:
+            url = claim["html_url"]
+        else:
+            body = f"{details}\n\n<!-- issue-worker:source {source} -->"
+            url = comment_once(issue, f"<!-- issue-worker:claim {key} -->", body)
         if "codex:queued" in states:
             transition(issue, "codex:queued", "codex:running")
         return url
@@ -550,7 +628,7 @@ def wait_for_run(run, revision):
 
 
 def dispatch(request, plan=False):
-    validate(request)
+    request = prepare_request(request)
     payload = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
     require(len(payload.encode()) <= 65000, "Request too large for workflow_dispatch")
     if plan:

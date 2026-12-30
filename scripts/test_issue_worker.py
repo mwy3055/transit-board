@@ -16,6 +16,7 @@ WEB_FLOW = {"id": 19864447, "login": "web-flow", "type": "User"}
 OWNER = {"id": 42, "login": "mwy3055", "type": "User"}
 ISSUE = {"issue": 7, "event": 80, "main": MAIN}
 CLAIM = dict(ISSUE, op="claim", run="abc.12")
+RUN = "00000000-0000-4000-8000-000000000001"
 FILE = {"path": "app/a.kt", "sha": BLOB, "mode": "100644"}
 COMMIT = dict(ISSUE, op="commit", message="Implement #7", head=MAIN, files=[FILE], tree=TREE)
 PR = dict(ISSUE, op="pr", head=HEAD, title="변경 사항", body="Closes #7\n\n## 문제\n내용")
@@ -277,13 +278,89 @@ class PublisherTests(unittest.TestCase):
         worker.publish(CLAIM)
         self.labels.add("codex:queued")
         worker.publish(dict(CLAIM, main=TREE))
-        self.assertIn(f"base {MAIN}", self.comments[7][0]["body"])
+        self.assertIn(f"base={MAIN}", self.comments[7][0]["body"])
         note = dict(ISSUE, op="note", body="checkpoint")
         worker.publish(note)
         worker.publish(note)
         worker.publish(dict(ISSUE, op="block", body="required check failed"))
         self.assertEqual(len(self.comments[7]), 3)
         self.assertEqual(self.labels, {"priority:high", "codex:blocked"})
+
+    def test_claim_is_concise_and_distinguishes_different_runs_without_exposing_ids(self):
+        claim = dict(CLAIM, run=RUN)
+        worker.publish(claim)
+        body = self.comments[7][0]["body"]
+        self.assertEqual(body.split("\n\n")[0], "이슈 #7 작업을 시작합니다.")
+        self.assertNotIn(RUN, body)
+        self.assertNotIn("codex/issue-", body)
+        self.assertNotIn("UTC", body)
+        self.assertEqual(worker.read_claim(body, 7, 80)[1:], (MAIN, None, None))
+        before = list(self.changes)
+        worker.publish(claim)
+        with self.assertRaisesRegex(ValueError, "Conflicting claim"):
+            worker.publish(CLAIM)
+        self.assertEqual(before, self.changes)
+
+    def test_legacy_recheck_claim_recovers_without_reposting_private_details(self):
+        self.existing_pr(BOT, HEAD)
+        old = (
+            f"2026-02-10T10:30:00Z · 이슈 #7 · run {RUN} · base {MAIN} · codex/issue-7\n\n"
+            f"{self.pr['html_url']} · head {HEAD}\n\n<!-- issue-worker:claim issue=7 event=80 -->"
+        )
+        self.comments[7].append({"user": BOT, "body": old, "html_url": "old-link"})
+        claim = dict(CLAIM, run=RUN, pr=11, head=HEAD, main=TREE)
+        self.assertEqual(worker.publish(claim), "old-link")
+        self.assertEqual(self.comments[7][0]["body"], old)
+        self.assertEqual(len(self.comments[7]), 1)
+        self.assertEqual(worker.claim_context(REVIEW)[3], MAIN)
+        with self.assertRaisesRegex(ValueError, "Preserve"):
+            worker.publish(dict(REVIEW, pr=12))
+        with self.assertRaisesRegex(ValueError, "original requeue head"):
+            worker.publish(dict(REVIEW, op="no-change", head=MAIN, body="OK"))
+        worker.publish(dict(REVIEW, op="no-change", body="검토 완료"))
+        self.assertNotIn(RUN, self.comments[11][0]["body"])
+        self.assertIn("codex:review", self.labels)
+
+    def test_malformed_recovery_record_cannot_change_original_head(self):
+        self.existing_pr(BOT, HEAD)
+        worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        comment = self.comments[7][0]
+        self.assertIn("PR #11", comment["body"])
+        self.assertNotIn(CLAIM["run"], comment["body"])
+        self.assertEqual(worker.read_claim(comment["body"], 7, 80)[1:], (MAIN, 11, HEAD))
+        comment["body"] = comment["body"].replace("head=" + HEAD, "head=invalid")
+        before = list(self.changes)
+        with self.assertRaisesRegex(ValueError, "original claim"):
+            worker.publish(REVIEW)
+        self.assertEqual(before, self.changes)
+
+    def test_private_text_stops_before_any_writes_without_echoing_input(self):
+        for text in (
+            "실행 " + RUN, RUN + "입니다", "실행 ID: 1234", "<!-- " + RUN + " -->",
+            "/workspace/local", r"C:\Users\test",
+            "-XX:ReservedCodeCacheSize=512m", "GH_TOKEN=fake", "Authorization: Bearer test",
+            "Traceback (most recent call last)", "미게시 트리 " + TREE,
+        ):
+            for request in (
+                dict(ISSUE, op="note", body=text),
+                dict(ISSUE, op="block", body=text),
+                dict(REVIEW, op="no-change", body=text),
+                dict(PR, title=text),
+                dict(PR, body="Closes #7\n\n" + text),
+                dict(COMMIT, message=text),
+            ):
+                with self.subTest(op=request["op"], text=text), self.assertRaisesRegex(ValueError, "public") as err:
+                    worker.publish(request)
+                self.assertNotIn(text, str(err.exception))
+        self.mock_api.assert_not_called()
+
+    def test_public_commit_references_and_reviewed_screenshots_are_allowed(self):
+        body = (
+            f"Closes #7\n\n{MAIN} → {HEAD}\n"
+            f"![Before](https://raw.githubusercontent.com/{worker.REPO}/{BLOB}/docs/screenshots/before.png)\n"
+            f"![After](https://github.com/user-attachments/assets/{RUN})"
+        )
+        self.assertEqual(worker.prepare_request(dict(PR, body=body))["body"], body)
 
     def test_reject_invalid_or_stale_requests_before_mutation(self):
         for request in (
@@ -477,6 +554,28 @@ class ClientTests(unittest.TestCase):
         with patch.object(worker, "api") as api, patch("builtins.print"):
             worker.dispatch(COMMIT, plan=True)
             api.assert_not_called()
+
+    def test_dispatch_sends_only_the_event_specific_claim_id(self):
+        source = base64.b64encode(Path(worker.__file__).read_bytes()).decode()
+        responses = [OWNER, {"state": "active"}, {"content": source}, {"workflow_run_id": 77}]
+        with (
+            patch.object(worker, "api", side_effect=responses) as api,
+            patch.object(worker, "wait_for_run"),
+            patch("builtins.print"),
+        ):
+            worker.dispatch(dict(CLAIM, run=RUN))
+        payload = api.call_args.args[2]["inputs"]["request"]
+        self.assertNotIn(RUN, payload)
+        sent = json.loads(payload)
+        self.assertNotIn("run", sent)
+        self.assertEqual(sent["claim_id"], worker.claim_id(7, 80, RUN))
+        self.assertNotEqual(sent["claim_id"], worker.claim_id(7, 81, RUN))
+        self.assertEqual(worker.prepare_request(sent), sent)
+
+    def test_private_comment_never_reaches_dispatch(self):
+        with patch.object(worker, "api") as api, self.assertRaisesRegex(ValueError, "private"):
+            worker.dispatch(dict(ISSUE, op="note", body="실행 " + RUN))
+        api.assert_not_called()
 
     def test_installation_is_restricted_to_one_repo_and_bot(self):
         access = {"total_count": 1, "repositories": [{"id": 123, "full_name": worker.REPO}]}
