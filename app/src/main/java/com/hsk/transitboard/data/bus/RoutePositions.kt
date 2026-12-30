@@ -9,7 +9,8 @@ internal fun List<TransitStopCandidate>.inRouteOrder(): List<TransitStopCandidat
     if (all { it.routeOrder != null }) sortedBy { it.routeOrder } else this
 
 // Zero is the stop itself. A positive fraction is on the way to the next list item.
-internal data class RoutePoint(val index: Int, val fraction: Float = 0f)
+// This is also the grouping key. Preserve full precision until screen placement.
+internal data class RoutePoint(val index: Int, val fraction: Double = 0.0)
 
 internal data class RouteMarker(val count: Int, val atStop: Boolean?)
 
@@ -37,11 +38,11 @@ private fun List<TransitStopCandidate>.routePoint(index: Int, bus: RouteBusPosit
     if (bus.atStop == true || bus.fromArrival) return stop
 
     // A provider can omit stops. A distance for one section cannot span several.
-    val progress = bus.sectionProgress?.takeIf { it in 0.0..1.0 }?.toFloat()
+    val progress = bus.sectionProgress?.takeIf { it in 0.0..1.0 }
     if (progress != null && hasSection(index - 1)) {
         return when {
-            progress == 0f -> RoutePoint(index - 1)
-            progress == 1f -> stop
+            progress == 0.0 -> RoutePoint(index - 1)
+            progress == 1.0 -> stop
             else -> RoutePoint(index - 1, progress)
         }
     }
@@ -85,8 +86,8 @@ private fun List<TransitStopCandidate>.project(gps: GeoCoordinate, start: Int): 
     if (length < 1.0) return null
     val x = (gps.longitude - from.longitude) * scaleX
     val y = (gps.latitude - from.latitude) * scaleY
-    val fraction = ((x * dx + y * dy) / (length * length)).toFloat()
-    if (fraction <= 0f || fraction >= 1f) return null
+    val fraction = (x * dx + y * dy) / (dx * dx + dy * dy)
+    if (fraction <= 0.0 || fraction >= 1.0) return null
     val error = abs(x * dy - y * dx) / length
     if (error > minOf(length / 2, 100.0)) return null
     return Projection(RoutePoint(start, fraction), error)

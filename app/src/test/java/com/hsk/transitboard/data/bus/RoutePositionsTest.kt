@@ -18,6 +18,31 @@ class RoutePositionsTest {
         route.city, TransitStopRef(id, providerIds = ProviderStopIds(seoulStationId = id)), routeOrder = order,
     )
 
+    private fun assertProjected(index: Int, fraction: Double, actual: RoutePoint) {
+        assertEquals(index, actual.index)
+        assertEquals(fraction, actual.fraction, 1e-10)
+    }
+
+    @Test
+    fun `only identical progress in the same section combines buses before pixel rounding`() {
+        val stops = listOf(stop(1, "A"), stop(2, "B"), stop(3, "C"))
+        val markers = stops.routeMarkers(listOf(
+            RouteBusPosition(2, "a", sectionProgress = .46),
+            RouteBusPosition(2, "b", sectionProgress = .46),
+            RouteBusPosition(2, "c", sectionProgress = .460000001),
+            RouteBusPosition(2, "d", sectionProgress = .999999999),
+            RouteBusPosition(2, "e", atStop = true),
+            RouteBusPosition(3, "f", sectionProgress = .46),
+        ))
+        assertEquals(mapOf(
+            RoutePoint(0, .46) to 2,
+            RoutePoint(0, .460000001) to 1,
+            RoutePoint(0, .999999999) to 1,
+            RoutePoint(1) to 1,
+            RoutePoint(1, .46) to 1,
+        ), markers.mapValues { it.value.count })
+    }
+
     @Test
     fun `Seoul uses measured progress in the incoming section and preserves distinct buses`() = runTest {
         val client = HttpClient(MockEngine {
@@ -43,7 +68,7 @@ class RoutePositionsTest {
         )
         val source = SeoulTransitSearchRepository("test", client)
         val markers = stops.routeMarkers(requireNotNull(source.getRoutePositions(route)))
-        assertEquals(listOf(RoutePoint(0, .25f), RoutePoint(0, .75f), RoutePoint(1)), markers.keys.toList())
+        assertEquals(listOf(RoutePoint(0, .25), RoutePoint(0, .75), RoutePoint(1)), markers.keys.toList())
         assertEquals(listOf(RouteMarker(2, false), RouteMarker(1, false), RouteMarker(1, true)), markers.values.toList())
     }
 
@@ -68,8 +93,10 @@ class RoutePositionsTest {
         )
         val positions = requireNotNull(source.getRoutePositions(route))
         positions.forEach { assertNull(it.sectionProgress) }
-        assertEquals(mapOf(RoutePoint(0, .2f) to RouteMarker(1, false), RoutePoint(1) to RouteMarker(4, null)),
-            stops.routeMarkers(positions))
+        val markers = stops.routeMarkers(positions)
+        assertProjected(0, .2, markers.keys.first())
+        assertEquals(RoutePoint(1), markers.keys.last())
+        assertEquals(listOf(RouteMarker(1, false), RouteMarker(4, null)), markers.values.toList())
     }
 
     @Test
@@ -90,6 +117,23 @@ class RoutePositionsTest {
     }
 
     @Test
+    fun `GPS projections stay distinct even when both round to the same float`() {
+        val stops = listOf(
+            stop(1, "A").copy(stopLocation = GeoCoordinate(37.0, 127.0)),
+            stop(2, "B").copy(stopLocation = GeoCoordinate(37.004, 127.0)),
+        )
+        fun bus(id: String, latitude: Double) =
+            RouteBusPosition(2, id, vehicleLocation = GeoCoordinate(latitude, 127.0))
+
+        val markers = stops.routeMarkers(listOf(
+            bus("a", 37.002), bus("b", 37.002), bus("c", 37.0020000001),
+        ))
+        assertEquals(listOf(2, 1), markers.values.map { it.count })
+        assertProjected(0, .5, markers.keys.first())
+        assertProjected(0, .500000025, markers.keys.last())
+    }
+
+    @Test
     fun `GPS is local to the matched visit and never extrapolates or jumps to another leg`() {
         val a = stop(1, "A").copy(stopLocation = GeoCoordinate(37.0, 127.0))
         val b = stop(2, "B").copy(stopLocation = GeoCoordinate(37.004, 127.0))
@@ -97,7 +141,7 @@ class RoutePositionsTest {
         val fix = GeoCoordinate(37.001, 127.0)
         val bus = RouteBusPosition(4, "one", stopId = "B", vehicleLocation = fix)
         fun point(position: RouteBusPosition) = stops.routeMarkers(listOf(position)).keys.singleOrNull()
-        assertEquals(RoutePoint(2, .25f), point(bus))
+        assertProjected(2, .25, requireNotNull(point(bus)))
         assertNull(point(bus.copy(order = null)))
         assertEquals(RoutePoint(3), point(bus.copy(atStop = true)))
         assertEquals(RoutePoint(3), point(bus.copy(vehicleLocation = GeoCoordinate(37.006, 127.0))))
@@ -117,8 +161,8 @@ class RoutePositionsTest {
             val position = RouteBusPosition(2, "bus", vehicleLocation = GeoCoordinate(lat, lon))
             return stops.routeMarkers(listOf(position)).keys.single()
         }
-        assertEquals(RoutePoint(0, .8f), point(37.0032, 127.0001))
-        assertEquals(RoutePoint(1, .25f), point(37.0039, 127.001))
+        assertProjected(0, .8, point(37.0032, 127.0001))
+        assertProjected(1, .25, point(37.0039, 127.001))
         assertEquals(RoutePoint(1), point(37.004, 127.0))
         val degenerate = listOf(stops[0], stops[1].copy(stopLocation = stops[0].stopLocation))
         val bus = RouteBusPosition(2, "bus", vehicleLocation = GeoCoordinate(37.001, 127.0))
@@ -203,9 +247,9 @@ class RoutePositionsTest {
         }))
         val incheon = route.copy(city = TagoTransitSearchRepository.INCHEON_CITY,
             route = route.route.copy(providerIds = ProviderRouteIds(tagoRouteId = "I")))
-        assertEquals(RoutePoint(0, .25f),
+        assertProjected(0, .25,
             gbis.getStopsForRoute(route).routeMarkers(requireNotNull(gbis.getRoutePositions(route))).keys.single())
-        assertEquals(RoutePoint(0, .75f),
+        assertProjected(0, .75,
             tago.getStopsForRoute(incheon).routeMarkers(requireNotNull(tago.getRoutePositions(incheon))).keys.single())
     }
 
