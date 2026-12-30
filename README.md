@@ -55,6 +55,11 @@ The private signing material lives outside the repository under
 independent secure recovery copy of its password. The DPAPI file alone
 is tied to the originating Windows account and computer.
 
+Release builds use R8 to shrink, optimize and obfuscate code. Keep
+`app/build/outputs/mapping/release/mapping.txt` privately with the matching
+version code and APK checksum so you can retrace crash reports. Verify
+startup, saved stops, live arrivals and update checks on the optimized build.
+
 For each public release, attach only
 `app/build/outputs/hsk/release/com.hsk.transitboard-<versionCode>.apk`
 to the latest stable GitHub Release. The tag and release notes appear in
