@@ -3,12 +3,15 @@
 import argparse
 import base64
 import hashlib
+import http.client
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -18,7 +21,7 @@ BOT = "hsk-worker[bot]"
 BOT_ID = 374702460
 WORKFLOW = "issue-worker-publish.yml"
 STATES = {"codex:" + s for s in ("queued", "running", "review", "blocked", "done")}
-DIRECT = ("direct-commit", "direct-pr", "direct-comment")
+DIRECT = ("direct-release", "direct-commit", "direct-pr", "direct-comment")
 OPERATIONS = ("claim", "note", "commit", "pr", "review", "no-change", "block", *DIRECT)
 
 
@@ -294,7 +297,14 @@ def check_public_text(text, request):
 def check_direct_fields(request):
     op = request["op"]
     fields = {"op", "main", "head"}
-    if op == "direct-comment":
+    if op == "direct-release":
+        fields.update(("body", "digest", "blobs"))
+        require(request.get("head") == request["main"] and request.get("body", "").strip(),
+                "Expected current main and reviewed release notes")
+        blobs = request.get("blobs")
+        require(isinstance(blobs, list) and 1 <= len(blobs) <= 16 and all(map(oid, blobs))
+                and re.fullmatch("[0-9a-f]{64}", request.get("digest", "")), "Invalid APK manifest")
+    elif op == "direct-comment":
         fields.update(("issue", "body"))
         require("issue" in request, "Specify an issue or PR number")
     else:
@@ -500,7 +510,132 @@ def check_comment_target(request):
         require("head" not in request, "Expected a PR")
 
 
+# Base64 and JSON must fit in the Cloud proxy's request budget.
+CHUNK = 4 * 1024 * 1024
+CERT = "ad9fc9083c5c2da870f947a318571187ae9e6b6b72265d156c5135ef3ae1630e"
+
+
+def chunks(data):
+    for offset in range(0, len(data), CHUNK):
+        yield data[offset:offset + CHUNK]
+
+
+def blob_id(data):
+    return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+
+
+def inspect_apk(data, head):
+    # Use the same immutable input bytes for inspection and transfer. Do not
+    # pass signing or GitHub credentials to Android tools.
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    require(sdk, "Set ANDROID_HOME for release verification")
+    tools = Path(sdk) / "build-tools" / "36.0.0"
+    env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "HOME") if k in os.environ}
+    with os.fdopen(os.memfd_create("release.apk"), "wb") as apk:
+        apk.write(data)
+        apk.flush()
+        fd = apk.fileno()
+        path = f"/proc/self/fd/{fd}"
+
+        def run(tool, *args):
+            return subprocess.run(
+                [tools / tool, *args], pass_fds=(fd,), env=env, check=True,
+                timeout=60, capture_output=True, text=True,
+            ).stdout
+
+        certs = run("apksigner", "verify", "--verbose", "--print-certs", path)
+        require(re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", certs, re.M) == [CERT]
+                and "Verified using v2 scheme (APK Signature Scheme v2): true" in certs,
+                "Expected the Transit Board release signature")
+        info = run("aapt", "dump", "badging", path)
+        match = re.match(
+            r"package: name='com\.hsk\.transitboard' versionCode='([1-9]\d*)' versionName='(\d+\.\d+\.\d+)'",
+            info,
+        )
+        require(match and "application-debuggable" not in info and "sdkVersion:'23'" in info.splitlines(),
+                "Unexpected APK identity or build type")
+        xml = run("aapt", "dump", "xmltree", path, "AndroidManifest.xml")
+        require("io.github.hsk.updater.compose.InstallReceiver" in xml and REPO in xml
+                and not re.search("LocalReadback|SeoulKeyProvider|localtransition", xml),
+                "Unexpected release manifest")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        metadata = archive.read("META-INF/version-control-info.textproto").decode()
+        require(re.findall(r'revision: "([^"]+)"', metadata) == [head], "APK revision mismatch")
+    return "v" + match[2], "com.hsk.transitboard-" + match[1] + ".apk"
+
+
+def release_target(request, data):
+    require(hashlib.sha256(data).hexdigest() == request["digest"]
+            and [blob_id(part) for part in chunks(data)] == request["blobs"], "APK content mismatch")
+    tag, name = inspect_apk(data, request["main"])
+    latest = repo("releases/latest")
+    old = latest["tag_name"]
+    require(re.fullmatch(r"v\d+\.\d+\.\d+", old)
+            and tuple(map(int, tag[1:].split("."))) > tuple(map(int, old[1:].split("."))),
+            "Expected a newer stable version")
+    codes = [int(m[1]) for asset in latest["assets"]
+             if (m := re.fullmatch(r"com\.hsk\.transitboard-(\d+)\.apk", asset["name"]))]
+    require(len(codes) == 1 and int(name.split("-")[-1][:-4]) > codes[0], "Expected a higher versionCode")
+    require(not repo(f"git/matching-refs/tags/{tag}"), "Tag already exists or is ambiguous")
+    require(not any(r["tag_name"] == tag for r in pages("releases")), "Already exists; inspect release drafts")
+    require(branch_head("main") == request["main"], "Stale release revision")
+    return tag, name
+
+
+def verify_release(release, request, tag, name, draft):
+    require(bot(release["author"]) and release["tag_name"] == tag and release["draft"] is draft
+            and release["target_commitish"] == request["main"] and not release["prerelease"]
+            and release["body"] == request["body"] and release["name"] == "Transit Board " + tag[1:],
+            "Unexpected release or author")
+    if name:
+        assets = release["assets"]
+        require(len(assets) == 1 and bot(assets[0]["uploader"]) and assets[0]["state"] == "uploaded"
+                and assets[0]["name"] == name and assets[0]["digest"] == "sha256:" + request["digest"],
+                "Unexpected APK, digest or uploader")
+    else:
+        require(not release["assets"], "Expected an empty draft")
+
+
+def verify_latest(request, tag, name):
+    release = repo("releases/latest")
+    verify_release(release, request, tag, name, False)
+    ref = repo(f"git/ref/tags/{tag}")["object"]
+    require(ref["type"] == "commit" and ref["sha"] == request["main"], "Unexpected release tag")
+    return release["html_url"]
+
+
+def publish_release(request):
+    data = bytearray()
+    for sha in request["blobs"]:
+        blob = repo(f"git/blobs/{sha}")
+        require(blob["encoding"] == "base64" and 0 < blob["size"] <= CHUNK, "Invalid APK chunk")
+        part = base64.b64decode(blob["content"])
+        require(len(part) == blob["size"] and blob_id(part) == sha, "APK chunk mismatch")
+        data.extend(part)
+    tag, name = release_target(request, data)
+    draft = repo("releases", "POST", tag_name=tag, target_commitish=request["main"],
+                 name="Transit Board " + tag[1:], body=request["body"], draft=True, prerelease=False)
+    verify_release(draft, request, tag, None, True)
+    path = f"releases/{int(draft['id'])}"
+    # Never forward the installation token to a supplied URL or redirect.
+    conn = http.client.HTTPSConnection("uploads.github.com", timeout=90)
+    try:
+        conn.request("POST", f"/repos/{REPO}/{path}/assets?name={name}", body=data,
+                     headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                              "Content-Type": "application/vnd.android.package-archive"})
+        require(conn.getresponse().status == 201, "APK upload not confirmed; inspect the draft")
+    finally:
+        conn.close()
+    verify_release(repo(path), request, tag, name, True)
+    require(branch_head("main") == request["main"] and not repo(f"git/matching-refs/tags/{tag}"),
+            "Main or tag changed; inspect the draft")
+    repo(path, "PATCH", draft=False, make_latest="true")
+    return verify_latest(request, tag, name)
+
+
 def publish_direct(request):
+    if request["op"] == "direct-release":
+        return publish_release(request)
     if request["op"] == "direct-comment":
         check_comment_target(request)
         return comment_once(request["issue"], direct_comment_marker(request), request["body"])
@@ -735,10 +870,15 @@ def wait_for_run(run, revision):
     raise ValueError("Run still pending. Verify its outcome before taking further action.")
 
 
-def dispatch(request, plan=False):
+def dispatch(request, plan=False, apk=None):
     request = prepare_request(request)
     payload = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
     require(len(payload.encode()) <= 65000, "Request too large for workflow_dispatch")
+    if request["op"] == "direct-release":
+        tag, name = release_target(request, apk)
+        if plan:
+            print("Plan only:", tag, name, len(apk), "bytes")
+            return
     if plan:
         print("Plan only:", request["op"], request.get("branch") or request["issue"])
         return
@@ -769,6 +909,10 @@ def dispatch(request, plan=False):
             print(f"Already published https://github.com/{REPO}/commit/{current}")
             return
         upload(request["files"])
+    if request["op"] == "direct-release":
+        for part, sha in zip(chunks(apk), request["blobs"], strict=True):
+            result = repo("git/blobs", "POST", encoding="base64", content=base64.b64encode(part).decode())
+            require(result["sha"] == sha, "Uploaded APK chunk mismatch")
     # API 2026-03-10 returns the exact run ID. Never guess by listing recent runs.
     response = repo(
         f"actions/workflows/{WORKFLOW}/dispatches", "POST", ref="main", inputs={"request": payload}
@@ -777,6 +921,9 @@ def dispatch(request, plan=False):
     run = response["workflow_run_id"]
     print(f"https://github.com/{REPO}/actions/runs/{run}", flush=True)
     wait_for_run(run, request["main"])
+    if request["op"] == "direct-release":
+        print(verify_latest(request, tag, name))
+        return
     if request["op"] in ("commit", "direct-commit"):
         sha = branch_head(branch)
         require(sha, "Work branch not found")
@@ -804,6 +951,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("op", choices=OPERATIONS)
     parser.add_argument("issue", nargs="?", type=int, help="queue issue or direct-comment target")
+    parser.add_argument("--apk", type=Path, help="signed production APK for direct-release")
     parser.add_argument("--event", type=int, help="required for queue operations")
     parser.add_argument("--branch", help="interactive publication branch")
     parser.add_argument("--run", help="worker run ID for the original claim")
@@ -816,6 +964,8 @@ def main():
     parser.add_argument("--plan", action="store_true", help="check locally without publishing")
     args = vars(parser.parse_args())
     plan = args.pop("plan")
+    apk_path = args.pop("apk")
+    require((args["op"] == "direct-release") == bool(apk_path), "Use --apk only with direct-release")
     body = args.pop("body_file")
     request = {k: v for k, v in args.items() if v is not None}
     if body:
@@ -824,13 +974,19 @@ def main():
         require(oid(request.get("head")), "Expected full parent SHA")
         request["tree"], request["files"] = staged(request["head"])
     request["main"] = repo("branches/main")["commit"]["sha"]
-    dispatch(request, plan)
+    if apk_path:
+        require(0 < apk_path.stat().st_size <= 16 * CHUNK, "Expected APK up to 64 MiB")
+        apk = apk_path.read_bytes()
+        request.update(blobs=[blob_id(part) for part in chunks(apk)], digest=hashlib.sha256(apk).hexdigest())
+        dispatch(request, plan, apk)
+    else:
+        dispatch(request, plan)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile, http.client.HTTPException) as exc:
         # Include our fixed diagnostics, never raw HTTP/event data or credentials.
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__
         sys.exit(f"Publication stopped. Reconcile before retrying. {reason}")
