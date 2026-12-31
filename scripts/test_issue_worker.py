@@ -21,10 +21,17 @@ FILE = {"path": "app/a.kt", "sha": BLOB, "mode": "100644"}
 COMMIT = dict(ISSUE, op="commit", message="Implement #7", head=MAIN, files=[FILE], tree=TREE)
 PR = dict(ISSUE, op="pr", head=HEAD, title="변경 사항", body="Closes #7\n\n## 문제\n내용")
 REVIEW = dict(ISSUE, op="review", head=HEAD, pr=11)
+TOPIC = "codex/interactive-testing"
+DIRECT_COMMIT = dict(
+    op="direct-commit", main=MAIN, branch=TOPIC, message=COMMIT["message"], head=MAIN, files=[FILE], tree=TREE
+)
+DIRECT_PR = dict(op="direct-pr", main=MAIN, branch=TOPIC, head=HEAD, title="변경 사항", body="검토 요청")
+DIRECT_COMMENT = dict(op="direct-comment", main=MAIN, issue=7, body="검증을 완료했습니다.")
 
 
 class PublisherTests(unittest.TestCase):
     def setUp(self):
+        self.branch = "codex/issue-7"
         self.comments = {7: [], 11: []}
         self.events = [
             {
@@ -67,7 +74,11 @@ class PublisherTests(unittest.TestCase):
         if path == "issues/7/events?per_page=100&page=1":
             return self.events
         if path == "issues/7":
-            return {"state": "open", "labels": [{"name": label} for label in self.labels]}
+            return {"number": 7, "state": "open", "locked": False, "labels": [{"name": label} for label in self.labels]}
+        if path == "issues/11":
+            return {"number": 11, "locked": False, "pull_request": {}}
+        if path == "pulls/11" and method == "GET":
+            return self.pr
         if path.startswith("labels/"):
             return {"name": path[7:].replace("%3A", ":")}
         if path == "issues/7/labels" and method == "POST":
@@ -88,8 +99,8 @@ class PublisherTests(unittest.TestCase):
         if path.startswith("issues/comments/"):
             key = int(path.split("/")[-1])
             return self.comments[key // 100][key % 100]
-        if path == "git/matching-refs/heads/codex/issue-7":
-            return [{"ref": "refs/heads/codex/issue-7", "object": {"sha": self.head}}] if self.head else []
+        if path == f"git/matching-refs/heads/{self.branch}":
+            return [{"ref": "refs/heads/" + self.branch, "object": {"sha": self.head}}] if self.head else []
         if path == f"git/commits/{MAIN}":
             return {"tree": {"sha": OLD_TREE}}
         if path == f"git/trees/{OLD_TREE}?recursive=1":
@@ -113,18 +124,22 @@ class PublisherTests(unittest.TestCase):
             return self.commit
         if path == "git/refs" and method == "POST":
             self.assertIsNone(self.head)
-            self.assertEqual(data, {"sha": HEAD, "ref": "refs/heads/codex/issue-7"})
+            self.assertEqual(data, {"sha": HEAD, "ref": "refs/heads/" + self.branch})
             self.head = HEAD
             return
-        if path == "git/refs/heads/codex/issue-7" and method == "PATCH":
+        if path == f"git/refs/heads/{self.branch}" and method == "PATCH":
             self.assertEqual(data, {"sha": HEAD, "force": False})
-            self.head = self.pr["head"]["sha"] = HEAD
+            self.head = HEAD
+            if self.pr:
+                self.pr["head"]["sha"] = HEAD
             return
         if path == "pulls?state=open&head=mwy3055%3Acodex%2Fissue-7":
             return [self.pr] if self.pr else []
+        if path == "pulls?state=all&head=mwy3055%3A" + self.branch.replace("/", "%2F"):
+            return [self.pr] if self.pr else []
         if path == "pulls" and method == "POST":
             self.assertIsNone(self.pr)
-            self.assertEqual((data["head"], data["base"], data["draft"]), ("codex/issue-7", "main", False))
+            self.assertEqual((data["head"], data["base"], data["draft"]), (self.branch, "main", False))
             self.existing_pr(BOT, self.head)
             self.pr.update(title=data["title"], body=data["body"])
             return self.pr
@@ -156,10 +171,91 @@ class PublisherTests(unittest.TestCase):
             "requested_reviewers": [],
             "draft": False,
             "created_at": "2026-02-01T00:00:00Z",
-            "head": {"repo": {"full_name": worker.REPO}, "sha": sha, "ref": "codex/issue-7"},
+            "head": {"repo": {"full_name": worker.REPO}, "sha": sha, "ref": self.branch},
             "base": {"ref": "main"},
             "html_url": "https://github.com/mwy3055/transit-board/pull/11",
         }
+
+    def test_interactive_commit_pr_and_update_use_bot_and_preserve_queue(self):
+        self.branch = TOPIC
+        for operation in (DIRECT_COMMIT, DIRECT_PR, dict(DIRECT_PR, pr=11, body="검증 완료")):
+            result = worker.publish(operation)
+            before = list(self.changes)
+            self.assertEqual(worker.publish(operation), result)
+            self.assertEqual(self.changes, before)
+        self.assertEqual(self.head, HEAD)
+        self.assertEqual(self.pr["user"], BOT)
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
+        self.assertEqual(self.pr["body"], "검증 완료")
+        self.assertEqual(self.labels, {"codex:queued", "priority:high"})
+        self.assertFalse(any(path.startswith("issues/") for _, path in self.changes))
+
+    def test_interactive_followup_on_owner_pr_preserves_original_authorship(self):
+        self.branch = "codex/old-pr"
+        self.existing_pr(OWNER)
+        followup = dict(DIRECT_COMMIT, branch=self.branch, pr=11)
+        self.assertEqual(worker.publish(followup), HEAD)
+        self.assertEqual(self.pr["user"], OWNER)
+        with self.assertRaisesRegex(ValueError, "ready bot PR"):
+            worker.publish(dict(DIRECT_PR, branch=self.branch, pr=11))
+        self.assertNotIn(("PATCH", "pulls/11"), self.changes)
+
+    def test_interactive_rejects_personal_commit_identity_and_moved_heads(self):
+        self.branch = TOPIC
+        self.commit["committer"] = OWNER
+        with self.assertRaisesRegex(ValueError, "committer identity"):
+            worker.publish(DIRECT_COMMIT)
+        self.assertIsNone(self.head)
+        self.head = HEAD
+        with self.assertRaisesRegex(ValueError, "branch owner"):
+            worker.publish(DIRECT_PR)
+        with self.assertRaisesRegex(ValueError, "head changed"):
+            worker.publish(dict(DIRECT_PR, head=MAIN))
+        self.assertNotIn(("POST", "pulls"), self.changes)
+
+    def test_interactive_cannot_write_to_queue_or_unverified_branches(self):
+        for request in (
+            dict(DIRECT_COMMIT, branch="main"),
+            dict(DIRECT_COMMIT, branch="codex/issue-7", pr=11),
+            dict(DIRECT_PR, branch="codex/issue-7", pr=11),
+            dict(DIRECT_PR, branch="codex/other"),
+            dict(DIRECT_PR, event=1),
+            dict(DIRECT_COMMENT, event=1),
+            dict(DIRECT_COMMENT, body="실행 " + RUN),
+            dict(DIRECT_COMMENT, body="내용\n\n<!-- issue-worker:claim issue=7 event=80 -->"),
+            dict(DIRECT_COMMENT, body=worker.direct_comment_marker(DIRECT_COMMENT)),
+            dict(DIRECT_COMMENT, issue=0),
+            dict(DIRECT_COMMIT, files=[FILE | {"path": ".github/workflows/bad.yml"}]),
+            dict(COMMIT, branch=TOPIC),
+            dict(CLAIM, event=None),
+        ):
+            with self.subTest(op=request["op"]), self.assertRaises(ValueError):
+                worker.publish(request)
+        self.mock_api.assert_not_called()
+        self.branch = TOPIC
+        self.existing_pr(BOT)
+        with self.assertRaisesRegex(ValueError, "Specify"):
+            worker.publish(DIRECT_COMMIT)
+        self.pr["head"]["repo"] = {"full_name": "fork/repo"}
+        with self.assertRaisesRegex(ValueError, "Unexpected"):
+            worker.publish(dict(DIRECT_COMMIT, pr=11))
+        self.assertEqual(self.changes, [])
+
+    def test_interactive_comments_verify_author_and_pr_head_and_are_idempotent(self):
+        self.existing_pr(BOT, HEAD)
+        self.comments[7].append({"user": OWNER, "body": worker.direct_comment_marker(DIRECT_COMMENT)})
+        for request in (DIRECT_COMMENT, dict(DIRECT_COMMENT, issue=11, head=HEAD)):
+            link = worker.publish(request)
+            self.assertEqual(worker.publish(request), link)
+            self.assertEqual(self.comments[request["issue"]][-1]["user"], BOT)
+        for request in (
+            dict(DIRECT_COMMENT, issue=11),
+            dict(DIRECT_COMMENT, issue=11, head=MAIN),
+            dict(DIRECT_COMMENT, head=HEAD),
+        ):
+            with self.assertRaises(ValueError):
+                worker.publish(request)
+        self.assertEqual(self.changes, [("POST", "issues/7/comments"), ("POST", "issues/11/comments")])
 
     def test_new_work_and_retries(self):
         for request in (CLAIM, COMMIT, PR, REVIEW):
@@ -506,6 +602,69 @@ class PublisherTests(unittest.TestCase):
 
 
 class ClientTests(unittest.TestCase):
+    def test_interactive_cli_plan_and_queue_arguments(self):
+        commands = [
+            ["direct-commit", "--branch", TOPIC, "--head", MAIN, "--message", "change"],
+            ["direct-pr", "--branch", TOPIC, "--head", HEAD, "--title", "PR", "--body-file", "body"],
+            ["direct-comment", "11", "--head", HEAD, "--body-file", "body"],
+            ["claim", "7", "--event", "80", "--run", RUN],
+        ]
+        with (
+            patch.object(worker, "repo", return_value={"commit": {"sha": MAIN}}) as read,
+            patch.object(worker, "staged", return_value=(TREE, [FILE])),
+            patch.object(Path, "read_text", return_value="내용"),
+            patch("builtins.print"),
+        ):
+            for args in commands:
+                with self.subTest(args=args), patch("sys.argv", ["worker", *args, "--plan"]):
+                    worker.main()
+            self.assertEqual(read.call_count, len(commands))
+            self.assertTrue(all(c.args == ("branches/main",) for c in read.call_args_list))
+
+    def test_interactive_owner_client_only_dispatches_and_requires_verified_bot_result(self):
+        source = base64.b64encode(Path(worker.__file__).read_bytes()).decode()
+        marker = worker.direct_comment_marker(DIRECT_COMMENT)
+        for author in (BOT, OWNER):
+            posted = dict(user=author, body=DIRECT_COMMENT["body"] + "\n\n" + marker, html_url="comment/1")
+            target = {"number": 7, "locked": False}
+            responses = [OWNER, {"state": "active"}, {"content": source}, target, {"workflow_run_id": 77}, [posted]]
+            with (
+                patch.object(worker, "api", side_effect=responses) as api,
+                patch.object(worker, "wait_for_run"),
+                patch("builtins.print") as output,
+            ):
+                if author == BOT:
+                    worker.dispatch(DIRECT_COMMENT)
+                    output.assert_called_with("comment/1")
+                else:
+                    with self.assertRaisesRegex(ValueError, "not verified"):
+                        worker.dispatch(DIRECT_COMMENT)
+                writes = [c.args[0] for c in api.call_args_list if len(c.args) > 1 and c.args[1] != "GET"]
+                self.assertEqual(writes, [f"repos/{worker.REPO}/actions/workflows/{worker.WORKFLOW}/dispatches"])
+
+    def test_interactive_stale_or_locked_target_stops_before_dispatch(self):
+        source = base64.b64encode(Path(worker.__file__).read_bytes()).decode()
+        for request, reads, error in (
+            (DIRECT_COMMENT, [{"number": 7, "locked": True}], "locked"),
+            (dict(DIRECT_COMMENT, head=HEAD), [
+                {"number": 7, "locked": False, "pull_request": {}},
+                {"number": 7, "head": {"sha": MAIN}},
+            ], "current PR head"),
+            (DIRECT_PR, [[], []], "PR head changed"),
+        ):
+            replies = [OWNER, {"state": "active"}, {"content": source}, *reads]
+            with self.subTest(error=error), patch.object(worker, "api", side_effect=replies) as api:
+                with self.assertRaisesRegex(ValueError, error):
+                    worker.dispatch(request)
+                self.assertTrue(all(len(c.args) == 1 or c.args[1] == "GET" for c in api.call_args_list))
+
+    def test_interactive_denied_dispatch_never_falls_back(self):
+        with patch.object(worker, "api", return_value=BOT) as api:
+            for request in (DIRECT_COMMIT, DIRECT_PR, DIRECT_COMMENT):
+                with self.assertRaisesRegex(ValueError, "Only the repository owner"):
+                    worker.dispatch(request)
+            self.assertEqual([c.args for c in api.call_args_list], [("user",)] * 3)
+
     def test_apply_runs_only_a_fresh_owner_dispatch_on_main(self):
         env = dict(
             GITHUB_REPOSITORY=worker.REPO,

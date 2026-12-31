@@ -18,7 +18,8 @@ BOT = "hsk-worker[bot]"
 BOT_ID = 374702460
 WORKFLOW = "issue-worker-publish.yml"
 STATES = {"codex:" + s for s in ("queued", "running", "review", "blocked", "done")}
-OPERATIONS = ("claim", "note", "commit", "pr", "review", "no-change", "block")
+DIRECT = ("direct-commit", "direct-pr", "direct-comment")
+OPERATIONS = ("claim", "note", "commit", "pr", "review", "no-change", "block", *DIRECT)
 
 
 def require(condition, reason):
@@ -227,8 +228,11 @@ def publish_commit(branch, request, base):
     )
     sha = commit.get("sha") if isinstance(commit, dict) else None
     check_commit(sha, request)
-    queue_event(request["issue"], request["event"])
-    require(issue_state(request["issue"]) == {"codex:running"}, "Queue state changed")
+    if request["op"] == "direct-commit":
+        direct_target(request)
+    else:
+        queue_event(request["issue"], request["event"])
+        require(issue_state(request["issue"]) == {"codex:running"}, "Queue state changed")
     require(branch_head(branch) == current, "Branch moved during publication")
     if current:
         repo(f"git/refs/heads/{branch}", "PATCH", sha=sha, force=False)
@@ -261,10 +265,14 @@ PRIVATE_TEXT = re.compile(
 
 
 def check_public_text(text, request):
+    require(
+        not re.search(r"<!--\s*(?:issue-worker:|codex:comment\b)", text, re.I),
+        "Leave recovery markers to the publisher",
+    )
     # GitHub-hosted attachments use UUIDs. Comparison images can predate this head.
     public = re.sub(r"https://github\.com/user-attachments/assets/[0-9a-f-]{36}\b", "", text)
     require(not PRIVATE_TEXT.search(public), "Remove private details from public text")
-    if request["op"] == "pr":
+    if request["op"] in ("pr", "direct-pr"):
         public = re.sub(
             rf"https://raw\.githubusercontent\.com/{REPO}/[0-9a-f]{{40}}/(?=docs/screenshots/)",
             "",
@@ -272,7 +280,10 @@ def check_public_text(text, request):
         )
     # Avoid publishing arbitrary object IDs, including trees from failed uploads.
     allowed = {request["main"]}
-    if request["op"] in ("pr", "no-change") or (request["op"] == "note" and "pr" in request):
+    if (
+        request["op"] in ("pr", "direct-pr", "no-change", "direct-comment") and "head" in request
+        or request["op"] == "note" and "pr" in request
+    ):
         allowed.add(request["head"])
     require(
         all(sha in allowed for sha in re.findall(r"(?i)(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])", public)),
@@ -280,15 +291,40 @@ def check_public_text(text, request):
     )
 
 
+def check_direct_fields(request):
+    op = request["op"]
+    fields = {"op", "main", "head"}
+    if op == "direct-comment":
+        fields.update(("issue", "body"))
+        require("issue" in request, "Specify an issue or PR number")
+    else:
+        fields.update(("branch", "pr"))
+        fields.update(("message", "files", "tree") if op == "direct-commit" else ("title", "body"))
+        branch = request.get("branch", "")
+        require(
+            re.fullmatch(r"codex/[a-z0-9][a-z0-9_-]{0,99}", branch)
+            and not re.match(r"codex/issue-[0-9]+(?:-|$)", branch)
+            and (re.fullmatch(r"codex/interactive-[a-z0-9][a-z0-9_-]*", branch) or "pr" in request),
+            "Use a separate codex/interactive-* branch or a specific non-queue Codex PR",
+        )
+    require(request.keys() <= fields, "Unexpected direct publication fields")
+
+
 def prepare_request(request):
     request = request.copy()
     op = request["op"]
     require(op in OPERATIONS, "Unknown issue-worker operation")
+    if op in DIRECT:
+        check_direct_fields(request)
+    else:
+        require("branch" not in request, "Queue branches are determined by issue number")
+        require("issue" in request and "event" in request, "Expected queue issue and event")
     for field in ("issue", "event", "pr"):
-        number = request.get(field, 1 if field == "pr" else None)
-        require(type(number) is int and number > 0, "Invalid issue, event or PR number")
+        if field in request:
+            require(type(request[field]) is int and request[field] > 0, "Invalid issue, event or PR number")
     require(oid(request["main"]), "Invalid main SHA")
-    if op in ("pr", "review", "no-change", "commit") or "pr" in request:
+    needs_head = op in ("pr", "review", "no-change", "commit", "direct-commit", "direct-pr")
+    if needs_head or "pr" in request or "head" in request:
         require(oid(request.get("head")), "Expected a full parent or PR head SHA")
     if op in ("no-change", "review"):
         require("pr" in request, "Expected a PR number")
@@ -303,17 +339,18 @@ def prepare_request(request):
     for field in ("title", "body", "message"):
         if field in request:
             check_public_text(request[field], request)
-    if op in ("note", "block", "no-change", "pr"):
+    if op in ("note", "block", "no-change", "pr", "direct-pr", "direct-comment"):
         require(request.get("body", "").strip(), "Missing reviewed text")
-    if op == "pr":
+    if op in ("pr", "direct-pr"):
         require(request.get("title", "").strip(), "Missing PR title")
+    if op == "pr":
         require(
             links_issue(request["body"], request["issue"])
             if "pr" in request
             else request["body"].splitlines()[0] == f"Closes #{request['issue']}",
             "PR body must start with the matching Closes line",
         )
-    if op == "commit":
+    if op in ("commit", "direct-commit"):
         require(oid(request["tree"]) and request.get("message", "").strip(), "Invalid commit")
         validate_files(request["files"])
     return request
@@ -408,16 +445,83 @@ def ensure_owner_review(pr):
     )
 
 
+def direct_target(request):
+    """Bind an interactive change to an isolated branch or an explicit existing PR."""
+    branch = request["branch"]
+    current = branch_head(branch)
+    prs = repo(f"pulls?state=all&head={quote(OWNER + ':' + branch, safe='')}")
+    require(len(prs) <= 1, "Ambiguous interactive branch history")
+    if prs:
+        pr = prs[0]
+        require(
+            pr["state"] == "open"
+            and pr["base"]["ref"] == "main"
+            and pr["head"]["ref"] == branch
+            and (pr["head"]["repo"] or {}).get("full_name") == REPO
+            and pr["head"]["sha"] == current
+            and (bot(pr["user"]) or pr["user"]["login"] == OWNER),
+            "Unexpected interactive PR",
+        )
+        require(
+            pr["number"] == request.get("pr")
+            or (request["op"] == "direct-pr" and "pr" not in request and bot(pr["user"])),
+            "Specify the matching PR explicitly",
+        )
+        if request["op"] == "direct-pr":
+            require(bot(pr["user"]) and not pr["draft"], "Only edit a ready bot PR")
+    else:
+        require("pr" not in request, "Missing interactive PR")
+        pr = None
+    if request["op"] == "direct-pr":
+        require(current == request["head"], "Interactive PR head changed")
+    if current and (not pr or request["op"] == "direct-pr"):
+        commit = repo(f"commits/{current}")
+        require(
+            commit["sha"] == current and bot(commit["author"]) and bot(commit["committer"]),
+            "Unverified interactive branch owner",
+        )
+    return pr
+
+
+def direct_comment_marker(request):
+    key = f"{request['issue']}:{request.get('head', '')}:{request['body'].rstrip()}"
+    digest = hashlib.sha256(key.encode()).hexdigest()[:20]
+    return f"<!-- codex:comment id={digest} -->"
+
+
+def check_comment_target(request):
+    number = request["issue"]
+    target = repo(f"issues/{number}")
+    require(target["number"] == number and not target["locked"], "Unexpected or locked target")
+    if "pull_request" in target:
+        pr = repo(f"pulls/{number}")
+        require(pr["number"] == number and request.get("head") == pr["head"]["sha"], "Specify the current PR head")
+    else:
+        require("head" not in request, "Expected a PR")
+
+
+def publish_direct(request):
+    if request["op"] == "direct-comment":
+        check_comment_target(request)
+        return comment_once(request["issue"], direct_comment_marker(request), request["body"])
+    pr = direct_target(request)
+    if request["op"] == "direct-commit":
+        return publish_commit(request["branch"], request, request["main"])
+    return publish_pr(request["branch"], request, pr)
+
+
 def publish_pr(branch, request, pr):
     desired = {"title": request["title"], "body": request["body"]}
+    direct = request["op"] == "direct-pr"
     require(branch_head(branch) == request["head"], "PR branch moved")
     if not pr:
         pr = repo("pulls", "POST", head=branch, base="main", draft=False, **desired)
         require(bot(pr["user"]), "Unexpected new PR author")
     number = pr["number"]
-    require(
-        pr["body"].splitlines()[0] == desired["body"].splitlines()[0], "Preserve the existing PR issue link"
-    )
+    if not direct:
+        require(
+            pr["body"].splitlines()[0] == desired["body"].splitlines()[0], "Preserve the existing PR issue link"
+        )
     if pr["draft"]:
         require(
             request.get("ready") is True and number == request.get("pr"),
@@ -425,7 +529,8 @@ def publish_pr(branch, request, pr):
         )
     if any(pr[k] != v for k, v in desired.items()):
         require(number == request.get("pr"), "Conflicting PR already exists")
-        require(issue_state(request["issue"]) == {"codex:running"}, "Cannot edit a PR in review")
+        if not direct:
+            require(issue_state(request["issue"]) == {"codex:running"}, "Cannot edit a PR in review")
         repo(f"pulls/{number}", "PATCH", **desired)
     if pr["draft"]:
         query = """mutation($id: ID!) {
@@ -435,7 +540,8 @@ def publish_pr(branch, request, pr):
         }"""
         response = api("graphql", "POST", {"query": query, "variables": {"id": pr["node_id"]}})
         require(not response.get("errors"), "Draft promotion failed")
-    actual = current_pr(request["issue"], branch, dict(request, pr=number))
+    expected = dict(request, pr=number)
+    actual = direct_target(expected) if direct else current_pr(request["issue"], branch, expected)
     require(
         not actual["draft"] and all(actual[k] == v for k, v in desired.items()),
         "Could not verify PR contents or review readiness",
@@ -512,6 +618,8 @@ def claim_context(request):
 
 def publish(request):
     request = prepare_request(request)
+    if request["op"] in DIRECT:
+        return publish_direct(request)
     issue, event, op = request["issue"], request["event"], request["op"]
     branch = f"codex/issue-{issue}"
     latest, states, claim, base = claim_context(request)
@@ -632,7 +740,7 @@ def dispatch(request, plan=False):
     payload = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
     require(len(payload.encode()) <= 65000, "Request too large for workflow_dispatch")
     if plan:
-        print("Plan only:", request["op"], request["issue"], request.get("tree", ""))
+        print("Plan only:", request["op"], request.get("branch") or request["issue"])
         return
     require(api("user")["login"] == OWNER, "Only the repository owner may dispatch")
     workflow = repo(f"actions/workflows/{WORKFLOW}")
@@ -642,12 +750,20 @@ def dispatch(request, plan=False):
         base64.b64decode(source["content"]) == Path(__file__).read_bytes(),
         "Use the trusted publisher at the current main SHA",
     )
-    if request["op"] == "commit":
-        # Recheck approval and ownership before even uploading unreferenced blobs.
-        _, states, _, base = claim_context(request)
-        require(states == {"codex:running"}, "Issue is no longer running")
-        branch = f"codex/issue-{request['issue']}"
-        current_pr(request["issue"], branch, request)
+    # Check interactive targets before sending any public workflow inputs.
+    if request["op"] == "direct-comment":
+        check_comment_target(request)
+    elif request["op"] in ("direct-commit", "direct-pr"):
+        direct_target(request)
+    if request["op"] in ("commit", "direct-commit"):
+        # Recheck the target before even uploading unreferenced blobs.
+        if request["op"] == "direct-commit":
+            branch, base = request["branch"], request["main"]
+        else:
+            _, states, _, base = claim_context(request)
+            require(states == {"codex:running"}, "Issue is no longer running")
+            branch = f"codex/issue-{request['issue']}"
+            current_pr(request["issue"], branch, request)
         current = check_parent(branch, request, base)
         if current and current != request["head"]:
             print(f"Already published https://github.com/{REPO}/commit/{current}")
@@ -661,8 +777,8 @@ def dispatch(request, plan=False):
     run = response["workflow_run_id"]
     print(f"https://github.com/{REPO}/actions/runs/{run}", flush=True)
     wait_for_run(run, request["main"])
-    if request["op"] == "commit":
-        sha = branch_head(f"codex/issue-{request['issue']}")
+    if request["op"] in ("commit", "direct-commit"):
+        sha = branch_head(branch)
         require(sha, "Work branch not found")
         check_commit(sha, request)
         print(f"https://github.com/{REPO}/commit/{sha}")
@@ -670,6 +786,15 @@ def dispatch(request, plan=False):
         pr = current_pr(request["issue"], f"codex/issue-{request['issue']}", request)
         require(pr and not pr["draft"], "PR not verified")
         print(pr["html_url"])
+    elif request["op"] == "direct-pr":
+        pr = direct_target(request)
+        require(pr and all(pr[k] == request[k] for k in ("title", "body")), "Interactive PR not verified")
+        print(pr["html_url"])
+    elif request["op"] == "direct-comment":
+        marker = direct_comment_marker(request)
+        posted = find_comment(request["issue"], marker)
+        require(posted and posted["body"] == request["body"].rstrip() + "\n\n" + marker, "Comment not verified")
+        print(posted["html_url"])
 
 
 def main():
@@ -678,15 +803,16 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("op", choices=OPERATIONS)
-    parser.add_argument("issue", type=int)
-    parser.add_argument("--event", type=int, required=True, help="codex:queued label event ID")
+    parser.add_argument("issue", nargs="?", type=int, help="queue issue or direct-comment target")
+    parser.add_argument("--event", type=int, help="required for queue operations")
+    parser.add_argument("--branch", help="interactive publication branch")
     parser.add_argument("--run", help="worker run ID for the original claim")
     parser.add_argument("--pr", type=int, help="existing PR number")
     parser.add_argument("--head", help="reviewed parent or PR head (full SHA)")
     parser.add_argument("--message", help="commit message")
     parser.add_argument("--title", help="PR title")
     parser.add_argument("--body-file", type=Path, help="file with approved Markdown")
-    parser.add_argument("--ready", action="store_true", help="promote a verified worker draft")
+    parser.add_argument("--ready", action="store_true", default=None, help="promote a verified worker draft")
     parser.add_argument("--plan", action="store_true", help="check locally without publishing")
     args = vars(parser.parse_args())
     plan = args.pop("plan")
@@ -694,7 +820,7 @@ def main():
     request = {k: v for k, v in args.items() if v is not None}
     if body:
         request["body"] = body.read_text(encoding="utf-8").rstrip()
-    if request["op"] == "commit":
+    if request["op"] in ("commit", "direct-commit"):
         require(oid(request.get("head")), "Expected full parent SHA")
         request["tree"], request["files"] = staged(request["head"])
     request["main"] = repo("branches/main")["commit"]["sha"]

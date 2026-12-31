@@ -1,3 +1,11 @@
+# GitHub publishing identity
+
+For every Codex task in `mwy3055/transit-board`, including interactive requests, PR follow-ups and scheduled jobs, publish only as the verified GitHub App `hsk-worker[bot]` (ID `374702460`). This covers both Git author and committer, branch updates, PRs, issues, comments, reviews, labels and other attributed GitHub writes. Leave existing history and authorship intact.
+
+- Use the trusted publisher and guide from the current remote `main` (`scripts/issue_worker.py`, `docs/issue-worker.md`). Use the queue procedures for queued work and the direct commands only for explicitly requested interactive work. Never use a work branch's publisher to authorize itself.
+- The owner connection may read GitHub, upload reviewed unreferenced blobs and dispatch the trusted workflow. Never use it for the publication itself. Never commit or push locally, fake the bot through Git settings, or move app credentials out of Actions.
+- Verify the actual bot identity on the published result. If a requested operation is unsupported, the bot cannot be verified or publication is uncertain, stop and report the status. Preserve local edits and provide a patch when useful. Never fall back to a personal account.
+
 # Data Preservation Rules
 
 These rules are mandatory for every agent and every task in this repository.
