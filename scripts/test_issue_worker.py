@@ -16,6 +16,7 @@ WEB_FLOW = {"id": 19864447, "login": "web-flow", "type": "User"}
 OWNER = {"id": 42, "login": "mwy3055", "type": "User"}
 ISSUE = {"issue": 7, "event": 80, "main": MAIN}
 CLAIM = dict(ISSUE, op="claim", run="abc.12")
+RUN = "00000000-0000-4000-8000-000000000001"
 FILE = {"path": "app/a.kt", "sha": BLOB, "mode": "100644"}
 COMMIT = dict(ISSUE, op="commit", message="Implement #7", head=MAIN, files=[FILE], tree=TREE)
 PR = dict(ISSUE, op="pr", head=HEAD, title="변경 사항", body="Closes #7\n\n## 문제\n내용")
@@ -36,6 +37,7 @@ class PublisherTests(unittest.TestCase):
         ]
         self.labels = {"codex:queued", "priority:high"}
         self.pr = None
+        self.reviews = []
         self.head = None
         self.created_commit = {"sha": HEAD}
         self.commit = {
@@ -130,6 +132,16 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(set(data), {"title", "body"})
             self.pr.update(data)
             return self.pr
+        if path == "pulls/11/reviews?per_page=100&page=1" and method == "GET":
+            return self.reviews[:100]
+        if path == "pulls/11/reviews?per_page=100&page=2" and method == "GET":
+            return self.reviews[100:]
+        if path == "pulls/11/requested_reviewers" and method == "POST":
+            self.assertEqual(data, {"reviewers": ["mwy3055"]})
+            self.assertEqual(self.pr["user"], BOT)
+            self.assertFalse(self.pr["draft"])
+            self.pr["requested_reviewers"].append(OWNER)
+            return self.pr
         self.fail(f"Unexpected API call {method} {path}")
 
     def existing_pr(self, author=OWNER, sha=MAIN):
@@ -140,6 +152,8 @@ class PublisherTests(unittest.TestCase):
             "title": "Old",
             "body": "관련 이슈 #7 · 기존 작업",
             "user": author,
+            "state": "open",
+            "requested_reviewers": [],
             "draft": False,
             "created_at": "2026-02-01T00:00:00Z",
             "head": {"repo": {"full_name": worker.REPO}, "sha": sha, "ref": "codex/issue-7"},
@@ -155,6 +169,8 @@ class PublisherTests(unittest.TestCase):
             self.assertEqual(self.changes, before)
         self.assertEqual(self.head, HEAD)
         self.assertEqual(self.pr["user"], BOT)
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
+        self.assertEqual(self.changes.count(("POST", "pulls/11/requested_reviewers")), 1)
         self.assertEqual(self.labels, {"priority:high", "codex:review"})
         self.assertEqual(len(self.comments[7]), 2)
 
@@ -171,6 +187,7 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(self.pr["title"], "Old")
         worker.publish(dict(update, ready=True))
         self.assertEqual(self.pr["user"], OWNER)
+        self.assertEqual(self.pr["requested_reviewers"], [])
         self.assertFalse(self.pr["draft"])
         self.assertEqual(self.pr["head"]["sha"], HEAD)
         self.assertNotIn(("POST", "pulls"), self.changes)
@@ -197,19 +214,153 @@ class PublisherTests(unittest.TestCase):
             worker.publish(dict(ready, title="Changed"))
         worker.publish(ready)
         self.assertFalse(self.pr["draft"])
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
         self.assertNotIn(("PATCH", "pulls/11"), self.changes)
+
+    def test_recovery_requests_only_owner_without_replacing_other_reviewers(self):
+        self.existing_pr(BOT, HEAD)
+        worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        other = {"login": "other"}
+        self.pr["requested_reviewers"] = [other]
+        self.reviews = [
+            {"user": OWNER, "commit_id": MAIN, "state": "APPROVED"},
+            {"user": OWNER, "commit_id": HEAD, "state": "DISMISSED"},
+            {"user": other, "commit_id": HEAD, "state": "APPROVED"},
+        ]
+        worker.publish(dict(REVIEW, reviewers=["other"]))
+        self.assertEqual(self.pr["requested_reviewers"], [other, OWNER])
+        self.assertIn("codex:review", self.labels)
+
+    def test_already_reviewed_head_does_not_notify_owner_again(self):
+        self.existing_pr(BOT, HEAD)
+        worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        self.reviews = [{"user": None}] * 100
+        for state in ("CHANGES_REQUESTED", "APPROVED"):
+            self.reviews[100:] = [{"user": OWNER, "commit_id": HEAD, "state": state}]
+            worker.publish(dict(PR, pr=11, body=self.pr["body"]))
+        worker.publish(REVIEW)
+        self.assertNotIn(("POST", "pulls/11/requested_reviewers"), self.changes)
+        self.assertIn("codex:review", self.labels)
+
+    def test_review_request_must_still_match_ready_head(self):
+        self.existing_pr(BOT, HEAD)
+        for change in ({"head": {"sha": MAIN}}, {"draft": True}, {"state": "closed"}, {"number": 12}):
+            response = self.pr | {"requested_reviewers": [OWNER]} | change
+            with (
+                self.subTest(change=change),
+                patch.object(worker, "repo", return_value=response),
+                patch.object(worker, "pages", return_value=[]),
+                self.assertRaisesRegex(ValueError, "review request"),
+            ):
+                worker.ensure_owner_review(self.pr)
+
+    def test_unconfirmed_request_stops_before_handoff_and_reuses_existing_pr(self):
+        worker.publish(CLAIM)
+        worker.publish(COMMIT)
+
+        def unconfirmed(path, method="GET", data=None):
+            if path.endswith("/requested_reviewers"):
+                return self.pr
+            return self.api(path, method, data)
+
+        with patch.object(worker, "api", side_effect=unconfirmed):
+            for request in (PR, REVIEW):
+                with self.assertRaisesRegex(ValueError, "owner review request"):
+                    worker.publish(request)
+                self.assertIn("codex:running", self.labels)
+                self.assertEqual(len(self.comments[7]), 1)
+        worker.publish(PR)
+        worker.publish(REVIEW)
+        self.assertEqual(self.changes.count(("POST", "pulls")), 1)
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
 
     def test_recover_partial_claim_checkpoint_and_blocker(self):
         worker.publish(CLAIM)
         self.labels.add("codex:queued")
         worker.publish(dict(CLAIM, main=TREE))
-        self.assertIn(f"base {MAIN}", self.comments[7][0]["body"])
+        self.assertIn(f"base={MAIN}", self.comments[7][0]["body"])
         note = dict(ISSUE, op="note", body="checkpoint")
         worker.publish(note)
         worker.publish(note)
         worker.publish(dict(ISSUE, op="block", body="required check failed"))
         self.assertEqual(len(self.comments[7]), 3)
         self.assertEqual(self.labels, {"priority:high", "codex:blocked"})
+
+    def test_claim_is_concise_and_distinguishes_different_runs_without_exposing_ids(self):
+        claim = dict(CLAIM, run=RUN)
+        worker.publish(claim)
+        body = self.comments[7][0]["body"]
+        self.assertEqual(body.split("\n\n")[0], "이슈 #7 작업을 시작합니다.")
+        self.assertNotIn(RUN, body)
+        self.assertNotIn("codex/issue-", body)
+        self.assertNotIn("UTC", body)
+        self.assertEqual(worker.read_claim(body, 7, 80)[1:], (MAIN, None, None))
+        before = list(self.changes)
+        worker.publish(claim)
+        with self.assertRaisesRegex(ValueError, "Conflicting claim"):
+            worker.publish(CLAIM)
+        self.assertEqual(before, self.changes)
+
+    def test_legacy_recheck_claim_recovers_without_reposting_private_details(self):
+        self.existing_pr(BOT, HEAD)
+        old = (
+            f"2026-02-10T10:30:00Z · 이슈 #7 · run {RUN} · base {MAIN} · codex/issue-7\n\n"
+            f"{self.pr['html_url']} · head {HEAD}\n\n<!-- issue-worker:claim issue=7 event=80 -->"
+        )
+        self.comments[7].append({"user": BOT, "body": old, "html_url": "old-link"})
+        claim = dict(CLAIM, run=RUN, pr=11, head=HEAD, main=TREE)
+        self.assertEqual(worker.publish(claim), "old-link")
+        self.assertEqual(self.comments[7][0]["body"], old)
+        self.assertEqual(len(self.comments[7]), 1)
+        self.assertEqual(worker.claim_context(REVIEW)[3], MAIN)
+        with self.assertRaisesRegex(ValueError, "Preserve"):
+            worker.publish(dict(REVIEW, pr=12))
+        with self.assertRaisesRegex(ValueError, "original requeue head"):
+            worker.publish(dict(REVIEW, op="no-change", head=MAIN, body="OK"))
+        worker.publish(dict(REVIEW, op="no-change", body="검토 완료"))
+        self.assertNotIn(RUN, self.comments[11][0]["body"])
+        self.assertIn("codex:review", self.labels)
+
+    def test_malformed_recovery_record_cannot_change_original_head(self):
+        self.existing_pr(BOT, HEAD)
+        worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        comment = self.comments[7][0]
+        self.assertIn("PR #11", comment["body"])
+        self.assertNotIn(CLAIM["run"], comment["body"])
+        self.assertEqual(worker.read_claim(comment["body"], 7, 80)[1:], (MAIN, 11, HEAD))
+        comment["body"] = comment["body"].replace("head=" + HEAD, "head=invalid")
+        before = list(self.changes)
+        with self.assertRaisesRegex(ValueError, "original claim"):
+            worker.publish(REVIEW)
+        self.assertEqual(before, self.changes)
+
+    def test_private_text_stops_before_any_writes_without_echoing_input(self):
+        for text in (
+            "실행 " + RUN, RUN + "입니다", "실행 ID: 1234", "<!-- " + RUN + " -->",
+            "/workspace/local", r"C:\Users\test",
+            "-XX:ReservedCodeCacheSize=512m", "GH_TOKEN=fake", "Authorization: Bearer test",
+            "Traceback (most recent call last)", "미게시 트리 " + TREE,
+        ):
+            for request in (
+                dict(ISSUE, op="note", body=text),
+                dict(ISSUE, op="block", body=text),
+                dict(REVIEW, op="no-change", body=text),
+                dict(PR, title=text),
+                dict(PR, body="Closes #7\n\n" + text),
+                dict(COMMIT, message=text),
+            ):
+                with self.subTest(op=request["op"], text=text), self.assertRaisesRegex(ValueError, "public") as err:
+                    worker.publish(request)
+                self.assertNotIn(text, str(err.exception))
+        self.mock_api.assert_not_called()
+
+    def test_public_commit_references_and_reviewed_screenshots_are_allowed(self):
+        body = (
+            f"Closes #7\n\n{MAIN} → {HEAD}\n"
+            f"![Before](https://raw.githubusercontent.com/{worker.REPO}/{BLOB}/docs/screenshots/before.png)\n"
+            f"![After](https://github.com/user-attachments/assets/{RUN})"
+        )
+        self.assertEqual(worker.prepare_request(dict(PR, body=body))["body"], body)
 
     def test_reject_invalid_or_stale_requests_before_mutation(self):
         for request in (
@@ -403,6 +554,28 @@ class ClientTests(unittest.TestCase):
         with patch.object(worker, "api") as api, patch("builtins.print"):
             worker.dispatch(COMMIT, plan=True)
             api.assert_not_called()
+
+    def test_dispatch_sends_only_the_event_specific_claim_id(self):
+        source = base64.b64encode(Path(worker.__file__).read_bytes()).decode()
+        responses = [OWNER, {"state": "active"}, {"content": source}, {"workflow_run_id": 77}]
+        with (
+            patch.object(worker, "api", side_effect=responses) as api,
+            patch.object(worker, "wait_for_run"),
+            patch("builtins.print"),
+        ):
+            worker.dispatch(dict(CLAIM, run=RUN))
+        payload = api.call_args.args[2]["inputs"]["request"]
+        self.assertNotIn(RUN, payload)
+        sent = json.loads(payload)
+        self.assertNotIn("run", sent)
+        self.assertEqual(sent["claim_id"], worker.claim_id(7, 80, RUN))
+        self.assertNotEqual(sent["claim_id"], worker.claim_id(7, 81, RUN))
+        self.assertEqual(worker.prepare_request(sent), sent)
+
+    def test_private_comment_never_reaches_dispatch(self):
+        with patch.object(worker, "api") as api, self.assertRaisesRegex(ValueError, "private"):
+            worker.dispatch(dict(ISSUE, op="note", body="실행 " + RUN))
+        api.assert_not_called()
 
     def test_installation_is_restricted_to_one_repo_and_bot(self):
         access = {"total_count": 1, "repositories": [{"id": 123, "full_name": worker.REPO}]}
