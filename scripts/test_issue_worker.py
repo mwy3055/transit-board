@@ -820,5 +820,118 @@ class ClientTests(unittest.TestCase):
                     worker.wait_for_run(77, MAIN)
 
 
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.data = b"123456"
+        self.tag = "v1.0.5"
+        self.name = "com.hsk.transitboard-6.apk"
+        self.request = dict(op="direct-release", main=MAIN, head=MAIN, body="개선 사항",
+                            digest=worker.hashlib.sha256(self.data).hexdigest(),
+                            blobs=[worker.blob_id(self.data)])
+        self.asset = dict(name=self.name, uploader=BOT, state="uploaded", digest="sha256:" + self.request["digest"])
+        self.draft = dict(id=42, tag_name=self.tag, author=BOT, target_commitish=MAIN, body="개선 사항",
+                          name="Transit Board 1.0.5", draft=True, prerelease=False, assets=[])
+        self.old = dict(tag_name="v1.0.4", assets=[dict(name="com.hsk.transitboard-5.apk")])
+        self.public = False
+        self.repo = self.enterContext(patch.object(worker, "repo", side_effect=self.github))
+        self.inspect = self.enterContext(patch.object(worker, "inspect_apk", return_value=(self.tag, self.name)))
+        self.http = self.enterContext(patch.object(worker.http.client, "HTTPSConnection"))
+        self.conn = self.http.return_value
+        self.conn.getresponse.return_value.status = 201
+        self.enterContext(patch.dict(os.environ, GH_TOKEN="test"))
+
+    def github(self, path, method="GET", **kwargs):
+        if method == "GET":
+            if path == "git/blobs/" + self.request["blobs"][0]:
+                return dict(size=len(self.data), content=base64.b64encode(self.data), encoding="base64")
+            if path == "releases/latest":
+                return self.draft | dict(draft=False, assets=[self.asset], html_url="published") if self.public else self.old
+            if path == "git/matching-refs/heads/main":
+                return [{"ref": "refs/heads/main", "object": {"sha": MAIN}}]
+            if path == "git/matching-refs/tags/" + self.tag or path == "releases?per_page=100&page=1":
+                return []
+            if path == "releases/42":
+                return self.draft | dict(assets=[self.asset])
+            if path == "git/ref/tags/" + self.tag:
+                return {"object": {"type": "commit", "sha": MAIN}}
+        if path == "releases" and method == "POST":
+            self.assertTrue(kwargs["draft"])
+            self.assertEqual(kwargs["target_commitish"], MAIN)
+            return self.draft
+        if path == "releases/42" and method == "PATCH":
+            self.assertEqual(kwargs, dict(draft=False, make_latest="true"))
+            self.public = True
+            return {}
+        self.fail((method, path))
+
+    def test_bot_release(self):
+        self.assertEqual(worker.publish(self.request), "published")
+        self.http.assert_called_once_with("uploads.github.com", timeout=90)
+        self.assertEqual(self.conn.request.call_args.args,
+                         ("POST", f"/repos/{worker.REPO}/releases/42/assets?name={self.name}"))
+        self.assertEqual(self.conn.request.call_args.kwargs["body"], self.data)
+
+    def test_plan_reads_only(self):
+        with patch("builtins.print"), patch.object(worker, "api") as api:
+            worker.dispatch(self.request, plan=True, apk=self.data)
+            api.assert_not_called()
+        self.assertTrue(all(len(call.args) == 1 for call in self.repo.call_args_list))
+        self.http.assert_not_called()
+
+    def test_bad_manifests(self):
+        for change in (dict(head=HEAD), dict(body=""), dict(blobs=[]), dict(blobs=[BLOB] * 17),
+                       dict(digest="bad"), dict(branch=TOPIC), dict(issue=2), dict(body=RUN)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                worker.publish(self.request | change)
+        self.repo.assert_not_called()
+
+    def test_content_mismatch(self):
+        with self.assertRaisesRegex(ValueError, "content mismatch"):
+            worker.publish(self.request | dict(digest="0" * 64))
+        self.inspect.assert_not_called()
+
+    def test_downgrade(self):
+        for tag, name in (("v1.0.4", self.name), (self.tag, "com.hsk.transitboard-5.apk")):
+            self.inspect.return_value = (tag, name)
+            with self.assertRaises(ValueError):
+                worker.publish(self.request)
+        self.http.assert_not_called()
+
+    def test_unknown_author(self):
+        self.draft["author"] = OWNER
+        with self.assertRaises(ValueError):
+            worker.publish(self.request)
+        self.http.assert_not_called()
+
+    def test_failed_upload(self):
+        self.conn.getresponse.return_value.status = 401
+        with self.assertRaises(ValueError):
+            worker.publish(self.request)
+        self.assertFalse(self.public)
+
+    def test_bad_attachment_never_published(self):
+        for change in (dict(uploader=OWNER), dict(digest="bad"), dict(name="debug.apk"), dict(state="starter")):
+            with self.subTest(change=change), patch.dict(self.asset, change), self.assertRaises(ValueError):
+                worker.publish(self.request)
+            self.assertFalse(self.public)
+
+    def test_chunk_roundtrip(self):
+        with patch.object(worker, "CHUNK", 4):
+            parts = list(worker.chunks(self.data))
+            self.assertEqual(parts, [b"1234", b"56"])
+            self.request["blobs"] = list(map(worker.blob_id, parts))
+            original = self.github
+
+            def serve(path, *args, **kwargs):
+                for part in parts:
+                    if path == "git/blobs/" + worker.blob_id(part):
+                        return dict(size=len(part), encoding="base64", content=base64.b64encode(part))
+                return original(path, *args, **kwargs)
+
+            self.repo.side_effect = serve
+            worker.publish(self.request)
+            self.inspect.assert_called_once_with(self.data, MAIN)
+
+
 if __name__ == "__main__":
     unittest.main()
