@@ -45,6 +45,7 @@ import com.hsk.transitboard.data.bus.SavedTransitRouteStopPair
 import com.hsk.transitboard.data.bus.TransitRouteCandidate
 import com.hsk.transitboard.data.bus.TransitSearchRepository
 import com.hsk.transitboard.data.bus.TransitStopCandidate
+import com.hsk.transitboard.data.bus.TransitStopRef
 import com.hsk.transitboard.data.bus.routeMarkers
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -171,6 +172,16 @@ internal fun List<TransitStopCandidate>.findStops(query: String): List<Int> {
     }
 }
 
+// Providers append labels to names or put them in the stop number. Keep place names
+// such as 경유주유소 intact and require a separate word for the ambiguous 통과 and 가상.
+private val passThroughLabel = Regex(
+    """(?:경\s*유|[무미]\s*정\s*차(?:통과)?|가상\s*정류장|승하차\s*불가|정차\s*안\s*함|""" +
+        """(?:^|[^\p{L}\p{N}])(?:통과|가상))(?:$|[^\p{L}\p{N}])""",
+)
+
+internal fun TransitStopRef.isPassThrough() =
+    passThroughLabel.containsMatchIn(displayName.orEmpty()) || passThroughLabel.containsMatchIn(displayId)
+
 @Composable
 private fun RouteTimeline(
     page: SearchPage.Route,
@@ -282,6 +293,13 @@ private fun RouteTimeline(
             itemsIndexed(stops) { index, stop ->
                 val marker = markers[RoutePoint(index)]
                 val highlighted = if (finding) index == match else index == anchor
+                val passThrough = remember(stop.stop) { stop.stop.isPassThrough() }
+                val matchColor = if (passThrough) SearchMuted else SearchBlue
+                val nameColor = when {
+                    passThrough -> SearchMuted
+                    highlighted -> SearchBlue
+                    else -> SearchInk
+                }
                 val selectable = !stop.stop.providerIds.seoulArsId.isNullOrBlank()
                 val tag = when {
                     stop.isTurnaround -> "회차"
@@ -299,7 +317,8 @@ private fun RouteTimeline(
                             val y = size.height / 2
                             drawLine(line, Offset(x, if (index == 0) y else 0f),
                                 Offset(x, if (index == stops.lastIndex) y else size.height), strokeWidth = 4.dp.toPx())
-                            drawCircle(line, (if (tag != null) 9.dp else 7.dp).toPx(), Offset(x, y))
+                            drawCircle(if (passThrough) SearchMuted else line,
+                                (if (tag != null) 9.dp else 7.dp).toPx(), Offset(x, y))
                             drawCircle(Color.White, 4.dp.toPx(), Offset(x, y))
                         }
                         .padding(end = 6.dp),
@@ -311,16 +330,16 @@ private fun RouteTimeline(
                         verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(railWidth))
                         Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(highlight(stop.displayName, term),
+                            Text(highlight(stop.displayName, term, matchColor),
                                 fontWeight = if (highlighted || marker != null) FontWeight.Bold else FontWeight.Medium,
-                                color = if (highlighted) SearchBlue else SearchInk)
+                                color = nameColor)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (marker != null) {
                                     Text(marker.label, color = SearchBlue, fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.bodySmall)
                                     Spacer(Modifier.width(7.dp))
                                 }
-                                Text(highlight(hint, term), color = SearchMuted,
+                                Text(highlight(hint, term, matchColor), color = SearchMuted,
                                     style = MaterialTheme.typography.bodySmall)
                             }
                         }

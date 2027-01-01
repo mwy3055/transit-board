@@ -287,11 +287,11 @@ private fun StopResult(stop: TransitStopCandidate, query: String, location: GeoC
 internal fun TransitStopCandidate.directionText() =
     directionHints.joinToString(" · ") { "${it.routeNumber} ${it.destination.removeSuffix("방면").trim()} 방면" }
 
-internal fun highlight(value: String, query: String) = buildAnnotatedString {
+internal fun highlight(value: String, query: String, matchColor: Color = SearchBlue) = buildAnnotatedString {
     append(value)
     val start = value.indexOf(query, ignoreCase = true)
     if (query.isNotBlank() && start >= 0) {
-        addStyle(SpanStyle(color = SearchBlue, fontWeight = FontWeight.Bold), start, start + query.length)
+        addStyle(SpanStyle(color = matchColor, fontWeight = FontWeight.Bold), start, start + query.length)
     }
 }
 
