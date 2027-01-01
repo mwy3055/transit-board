@@ -43,6 +43,8 @@ class PublisherTests(unittest.TestCase):
             }
         ]
         self.labels = {"codex:queued", "priority:high"}
+        self.issue = {"number": 7, "state": "open", "locked": False}
+        self.last_edit = None
         self.pr = None
         self.reviews = []
         self.head = None
@@ -64,6 +66,11 @@ class PublisherTests(unittest.TestCase):
 
     def api(self, path, method="GET", data=None):
         if path == "graphql" and method == "POST":
+            if data["query"].startswith("query"):
+                self.assertEqual(data["variables"], {"owner": "mwy3055", "name": "transit-board", "number": 7})
+                self.assertIn("lastEditedAt", data["query"])
+                issue = {"author": self.issue.get("user"), "lastEditedAt": self.last_edit}
+                return {"data": {"repository": {"owner": OWNER, "issue": issue}}}
             self.assertEqual(data["variables"]["id"], "PR_11")
             self.pr["draft"] = False
             return {}
@@ -71,10 +78,13 @@ class PublisherTests(unittest.TestCase):
         path = path.removeprefix("repos/mwy3055/transit-board/")
         if method != "GET":
             self.changes.append((method, path))
-        if path == "issues/7/events?per_page=100&page=1":
-            return self.events
+        if path == "branches/main":
+            return {"commit": {"sha": MAIN}}
+        if path.startswith("issues/7/events?per_page=100&page="):
+            start = (int(path.split("=")[-1]) - 1) * 100
+            return self.events[start:start + 100]
         if path == "issues/7":
-            return {"number": 7, "state": "open", "locked": False, "labels": [{"name": label} for label in self.labels]}
+            return dict(self.issue, labels=[{"name": label} for label in self.labels])
         if path == "issues/11":
             return {"number": 11, "locked": False, "pull_request": {}}
         if path == "pulls/11" and method == "GET":
@@ -82,6 +92,9 @@ class PublisherTests(unittest.TestCase):
         if path.startswith("labels/"):
             return {"name": path[7:].replace("%3A", ":")}
         if path == "issues/7/labels" and method == "POST":
+            if "codex:queued" in data["labels"]:
+                self.assertEqual(data, {"labels": ["codex:queued"]})
+                self.events.append(dict(self.initial_event, actor=self.label_actor))
             self.labels.update(data["labels"])
             return
         if path.startswith("issues/7/labels/") and method == "DELETE":
@@ -175,6 +188,142 @@ class PublisherTests(unittest.TestCase):
             "base": {"ref": "main"},
             "html_url": "https://github.com/mwy3055/transit-board/pull/11",
         }
+
+    def new_owner_issue(self):
+        self.initial_event = self.events.pop()
+        self.label_actor = BOT
+        self.labels.remove("codex:queued")
+        self.issue.update(id=1234, user=OWNER, title="새 이슈", body="요청 사항")
+        self.opened = {
+            "repository": {"id": 123, "full_name": worker.REPO},
+            "issue": dict(self.issue, labels=[{"name": "priority:high"}]),
+            "action": "opened",
+            "sender": OWNER,
+        }
+        self.enterContext(patch.dict(
+            os.environ, GITHUB_REPOSITORY=worker.REPO, GITHUB_REPOSITORY_ID="123",
+            GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="issues", GITHUB_RUN_ATTEMPT="1",
+            GITHUB_ACTOR_ID="42", GITHUB_REPOSITORY_OWNER_ID="42", GITHUB_TRIGGERING_ACTOR="mwy3055",
+            GITHUB_SHA=MAIN, GITHUB_EVENT_PATH="event",
+        ))
+        self.enterContext(patch.object(Path, "read_bytes", side_effect=lambda: json.dumps(self.opened).encode()))
+        self.token = self.enterContext(patch.object(worker, "check_token"))
+
+    def test_owner_opening_queues_once_and_allows_normal_worker_lifecycle(self):
+        self.new_owner_issue()
+        with patch("sys.argv", ["issue_worker.py", "--queue-opened"]), patch("builtins.print") as log:
+            worker.main()
+        log.assert_called_once_with("Queued issue #7")
+        self.token.assert_called_once()
+        worker.queue_opened()
+        self.assertEqual(self.changes, [("POST", "issues/7/labels")])
+        self.assertEqual(self.labels, {"codex:queued", "priority:high"})
+        worker.publish(CLAIM)
+        self.events.extend([
+            dict(self.initial_event, id=81, actor=BOT, label={"name": "codex:running"}),
+            dict(self.initial_event, id=82, actor=BOT, event="unlabeled"),
+        ])
+        worker.publish(COMMIT)
+        worker.publish(PR)
+        worker.publish(REVIEW)
+        self.assertEqual(self.labels, {"codex:review", "priority:high"})
+
+    def test_opening_requires_original_owner_issue_event_and_main(self):
+        self.new_owner_issue()
+        for change in (
+            {"GITHUB_REF": "refs/heads/topic"}, {"GITHUB_ACTOR_ID": "7"},
+            {"GITHUB_TRIGGERING_ACTOR": "another"}, {"GITHUB_EVENT_NAME": "workflow_dispatch"},
+            {"GITHUB_RUN_ATTEMPT": "2"}, {"GITHUB_REPOSITORY_ID": "999"},
+            {"GITHUB_REPOSITORY": "other/transit-board"},
+        ):
+            with self.subTest(change=change), patch.dict(os.environ, change), self.assertRaises(ValueError):
+                worker.queue_opened()
+        for change in (
+            {"action": "reopened"}, {"action": "edited"}, {"sender": dict(OWNER, id=1)},
+            {"issue": dict(self.opened["issue"], user=dict(OWNER, id=1))},
+            {"issue": dict(self.opened["issue"], user=dict(OWNER, type="Bot"))},
+            {"issue": dict(self.opened["issue"], pull_request={})},
+        ):
+            with self.subTest(change=change), patch.dict(self.opened, change), self.assertRaises(ValueError):
+                worker.queue_opened()
+        self.token.assert_not_called()
+        with patch.dict(os.environ, GITHUB_SHA=HEAD), self.assertRaisesRegex(ValueError, "Stale"):
+            worker.queue_opened()
+        self.token.side_effect = ValueError("Wrong app")
+        with self.assertRaisesRegex(ValueError, "Wrong app"):
+            worker.queue_opened()
+        self.assertEqual(self.changes, [])
+
+    def test_never_replace_explicit_state_or_restore_removed_labels(self):
+        self.new_owner_issue()
+        for label in worker.STATES:
+            with self.subTest(label=label), patch.object(self, "labels", {label}):
+                worker.queue_opened()
+            removed = dict(self.initial_event, event="unlabeled", label={"name": label})
+            with patch.object(self, "events", [{"event": "assigned"}] * 100 + [removed]):
+                worker.queue_opened()
+        self.assertEqual(self.changes, [])
+
+    def test_skips_locked_closed_edited_or_replaced_issue(self):
+        self.new_owner_issue()
+        for change in ({"locked": True}, {"state": "closed"}, {"body": "changed"}, {"title": "changed"}):
+            with self.subTest(change=change), patch.dict(self.issue, change):
+                worker.queue_opened()
+        with patch.dict(self.issue, id=999), self.assertRaises(ValueError):
+            worker.queue_opened()
+        self.last_edit = "2026-02-10T01:00:00Z"
+        worker.queue_opened()
+        self.assertEqual(self.changes, [])
+
+    def test_rechecks_bot_identity_after_label_and_before_claim(self):
+        self.new_owner_issue()
+        self.label_actor = dict(BOT, id=1)
+        with self.assertRaisesRegex(ValueError, "initial bot"):
+            worker.queue_opened()
+        with self.assertRaisesRegex(ValueError, "human queue"):
+            worker.publish(CLAIM)
+        self.assertEqual(self.changes, [("POST", "issues/7/labels")])
+
+    def test_approval_checks_fail_closed_on_partial_graphql_errors(self):
+        self.new_owner_issue()
+        with patch.object(worker, "api", return_value={"errors": [{"message": "unavailable"}]}):
+            with self.assertRaisesRegex(ValueError, "original issue"):
+                worker.unchanged_owner_issue(7)
+        self.assertEqual(self.changes, [])
+
+    def test_edit_after_claim_stops_auto_approved_work_before_commit(self):
+        self.new_owner_issue()
+        self.opened["issue"]["body"] = None
+        self.issue["body"] = ""
+        worker.queue_opened()
+        worker.publish(CLAIM)
+        before = list(self.changes)
+        self.last_edit = "2026-02-10T01:00:00Z"
+        with self.assertRaisesRegex(ValueError, "Automatic approval"):
+            worker.publish(COMMIT)
+        self.assertEqual(self.changes, before)
+        self.assertIsNone(self.head)
+
+    def test_bot_approval_only_covers_the_unchanged_first_owner_request(self):
+        self.new_owner_issue()
+        worker.queue_opened()
+        queued = self.events[0]
+        for event in ("closed", "reopened", "transferred", "renamed"):
+            with patch.object(self, "events", [queued, {"event": event}]), self.assertRaises(ValueError):
+                worker.publish(CLAIM)
+        with patch.dict(self.issue, user=dict(OWNER, id=2)), self.assertRaises(ValueError):
+            worker.publish(CLAIM)
+        with self.assertRaisesRegex(ValueError, "human requeue"):
+            worker.publish(dict(CLAIM, pr=11, head=HEAD))
+        with patch.object(self, "events", [dict(queued, id=79), queued]), self.assertRaises(ValueError):
+            worker.publish(CLAIM)
+        self.last_edit = "2026-02-10T01:00:00Z"
+        with self.assertRaisesRegex(ValueError, "Automatic approval"):
+            worker.publish(CLAIM)
+        self.assertEqual(self.changes, [("POST", "issues/7/labels")])
+        self.events.append(dict(queued, actor=OWNER, id=81))
+        worker.publish(dict(CLAIM, event=81))
+        self.assertIn("codex:running", self.labels)
 
     def test_interactive_commit_pr_and_update_use_bot_and_preserve_queue(self):
         self.branch = TOPIC
