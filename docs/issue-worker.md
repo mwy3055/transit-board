@@ -72,9 +72,9 @@ python3 -I -B "$publisher" direct-release --head "$head" --apk "$apk" --body-fil
 
 ## 소유자가 연 새 이슈 자동 등록
 
-`scripts/issue_worker.py`에 `--queue-opened`가 반영된 뒤 별도 워크플로 `.github/workflows/issue-worker-opened.yml`을 `main`에 추가하면 활성화된다. 게시 도구가 워크플로 파일 수정을 차단하므로 두 변경을 따로 적용한다.
+저장소 소유자 `mwy3055`가 새 이슈를 열면 [Queue new owner issues](../.github/workflows/issue-worker-opened.yml)가 `issues.opened` 이벤트를 받아 `main`의 `scripts/issue_worker.py --queue-opened`를 실행한다. 이 명령은 이슈 생성 이벤트 전용이며 수동으로 실행하지 않는다.
 
-저장소 소유자 `mwy3055`가 이슈를 열면 `issues.opened` 이벤트로 워크플로가 실행된다. 작성자와 이벤트 실행자가 모두 소유자인지 확인한 뒤 `hsk-worker[bot]`이 기존 라벨을 유지하면서 `codex:queued`를 추가한다. 이 단계에서는 이슈 쓰기와 저장소 내용 읽기 권한만 요청한다. 실제 작업은 다음 예약 또는 수동 실행에서 기존 우선순위에 따라 시작한다.
+작성자와 이벤트 실행자가 모두 소유자인지 확인한 뒤 `hsk-worker[bot]`이 기존 라벨을 유지하면서 `codex:queued`를 추가한다. 이 단계에서는 이슈 쓰기와 저장소 내용 읽기 권한만 요청한다. 실제 작업은 다음 예약 또는 수동 실행에서 기존 우선순위에 따라 시작한다.
 
 봇의 라벨은 소유자가 작성한 원본 이슈의 첫 대기열 상태일 때만 승인으로 인정한다. 기존 이슈, 다시 연 이슈, 잠긴 이슈, 이전에 대기열에 들어갔거나 라벨을 뗀 이슈에는 자동으로 붙이지 않는다. 다른 사람이 연 이슈는 관리자가 직접 승인할 수 있다.
 
