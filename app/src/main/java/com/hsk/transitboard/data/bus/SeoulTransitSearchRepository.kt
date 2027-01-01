@@ -47,6 +47,7 @@ class SeoulTransitSearchRepository(
     }
 
     @Volatile private var useArrivalPositions = false
+    @Volatile private var seatLookupDenied = false
 
     override suspend fun getRoutePositions(route: TransitRouteCandidate): List<RouteBusPosition>? {
         val routeId = route.route.providerIds.seoulBusRouteId?.takeIf(String::isNotBlank) ?: return null
@@ -61,7 +62,18 @@ class SeoulTransitSearchRepository(
             useArrivalPositions = true
             return arrivalPositions(params)
         }
-        return items.filterNot { it.text("isrunyn") in listOf("0", "N") }.map { item ->
+        val active = items.filterNot { it.text("isrunyn") in listOf("0", "N") }
+        val type = route.route.routeType
+        val seats = if (
+            !seatLookupDenied && type?.provider == PROVIDER &&
+            type.code == SEOUL_METROPOLITAN_ROUTE_TYPE && active.any { it.vehicleId() != null }
+        ) {
+            fetchSeatCounts(params)
+        } else {
+            emptyMap()
+        }
+        return active.map { item ->
+            val id = item.vehicleId()
             val stopped = when (item.text("stopFlag")) {
                 "1" -> true
                 "0" -> false
@@ -69,12 +81,13 @@ class SeoulTransitSearchRepository(
             }
             RouteBusPosition(
                 order = item.text("sectOrd")?.toIntOrNull(),
-                vehicleId = item.text("vehId")?.takeUnless { it == "0" } ?: item.text("plainNo"),
+                vehicleId = id ?: item.text("plainNo"),
                 sectionId = item.text("sectionId")?.takeUnless { it == "0" },
                 stopId = item.text("nextStId")?.takeIf { stopped == false && it != "0" },
                 atStop = stopped,
                 sectionProgress = item.sectionProgress(),
                 vehicleLocation = item.toGeoCoordinate(),
+                remainingSeats = id?.let { seats[it] },
             )
         }
     }
@@ -86,15 +99,49 @@ class SeoulTransitSearchRepository(
         return offset / length
     }
 
-    private suspend fun arrivalPositions(params: Map<String, String>): List<RouteBusPosition> =
-        requestItems("arrive/getArrInfoByRouteAll", params).flatMap { row ->
+    private fun Element.vehicleId(suffix: String = ""): String? =
+        text("vehId$suffix")?.takeUnless { it == "0" }
+
+    // The position feed has no seat counts. A separate arrival subscription
+    // is optional and must not prevent the route from showing live positions.
+    private suspend fun fetchSeatCounts(params: Map<String, String>): Map<String, Int> =
+        try {
+            withTimeoutOrNull(2_000) {
+                requestItems("arrive/getArrInfoByRouteAll", params).seatsByVehicle()
+            }.orEmpty()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: BusStopDataException) {
+            if ((failure.reason as? BusStopDataException.Reason.ApiRejected)?.code == "7") {
+                seatLookupDenied = true
+            }
+            emptyMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
+
+    private fun List<Element>.seatsByVehicle(): Map<String, Int> = buildMap {
+        for (row in this@seatsByVehicle) {
+            for (index in 1..2) {
+                val id = row.vehicleId(index.toString()) ?: continue
+                val count = row.seoulRemainingSeats(index) ?: continue
+                if (id !in this) put(id, count)
+            }
+        }
+    }
+
+    private suspend fun arrivalPositions(params: Map<String, String>): List<RouteBusPosition> {
+        val rows = requestItems("arrive/getArrInfoByRouteAll", params)
+        val seats = rows.seatsByVehicle()
+        return rows.flatMap { row ->
             (1..2).mapNotNull { index ->
-                val id = row.text("vehId$index")?.takeUnless { it == "0" } ?: return@mapNotNull null
+                val id = row.vehicleId(index.toString()) ?: return@mapNotNull null
                 val order = row.text("sectOrd$index")?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
                 row.arrivalMessage("arrmsg$index") ?: return@mapNotNull null
-                RouteBusPosition(order, id, fromArrival = true)
+                RouteBusPosition(order, id, fromArrival = true, remainingSeats = seats[id])
             }
         }.distinctBy { it.vehicleId }
+    }
 
     override suspend fun getRoutesForStop(stop: TransitStopCandidate): List<TransitRouteCandidate> {
         return getRouteOptionsForStop(stop).map { option -> option.route }
@@ -462,13 +509,6 @@ class SeoulTransitSearchRepository(
             // Android's XML parser support differs by API level.
         }
     }
-
-    private fun Element.text(tagName: String): String? =
-        getElementsByTagName(tagName)
-            .item(0)
-            ?.textContent
-            ?.trim()
-            ?.takeIf(String::isNotBlank)
 
     private fun Element.arrivalMessage(tagName: String): String? =
         text(tagName)?.takeUnless { message ->

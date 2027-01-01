@@ -203,6 +203,8 @@ private fun RouteTimeline(
     val colors = resolveRouteBadgeColors(route.route)
     val line = colors.container
     val markers = locations.markers
+    val rowLabels = remember(markers) { markers.seatLabelsInRows() }
+    val labelsByStop = remember(rowLabels) { rowLabels.entries.groupBy { it.key.index } }
     var query by rememberSaveable { mutableStateOf("") }
     var cursor by rememberSaveable(query) { mutableIntStateOf(0) }
     val matches = remember(stops, query) { stops.findStops(query) }
@@ -323,6 +325,9 @@ private fun RouteTimeline(
                                 Text(highlight(hint, term), color = SearchMuted,
                                     style = MaterialTheme.typography.bodySmall)
                             }
+                            labelsByStop[index]?.forEach { (point, seats) ->
+                                RouteSeats(point, seats)
+                            }
                         }
                         if (selectable) Chevron()
                     }
@@ -331,7 +336,7 @@ private fun RouteTimeline(
             }
         }
         if (markers.isNotEmpty()) {
-            BusMarkers(list, stops, heights, markers, colors, Modifier.matchParentSize())
+            BusMarkers(list, stops, heights, markers, rowLabels.keys, colors, Modifier.matchParentSize())
         }
     }
 }
@@ -359,6 +364,42 @@ internal fun RoutePoint.centerY(visible: List<LazyListItemInfo>, heights: IntArr
 
 private val stopRowMinHeight = 70.dp
 private val railWidth = 64.dp
+private val busIconHeight = 24.dp
+private val seatGap = 2.dp
+
+// Markers are in route order. Move only the text into the stop row when a
+// single badge would cover another bus or several buses share a position.
+internal fun Map<RoutePoint, RouteMarker>.seatLabelsInRows(): Map<RoutePoint, List<Int?>> {
+    val points = keys.toList()
+    val minGap = (busIconHeight + seatGap + seatBadgeHeight) / stopRowMinHeight
+    fun close(i: Int, j: Int): Boolean {
+        if (i < 0 || j > points.lastIndex) return false
+        val distance = points[j].index - points[i].index + points[j].fraction - points[i].fraction
+        return distance < minGap
+    }
+    return buildMap {
+        points.forEachIndexed { i, point ->
+            val seats = this@seatLabelsInRows.getValue(point).remainingSeats
+            if (seats.all { it == null }) return@forEachIndexed
+            if (seats.size == 1 && !close(i - 1, i) && !close(i, i + 1)) return@forEachIndexed
+            put(point, seats)
+        }
+    }
+}
+
+@Composable
+private fun RouteSeats(point: RoutePoint, seats: List<Int?>) {
+    SeatBadgeRow {
+        if (point.fraction > 0.0) {
+            Text("구간 ${(point.fraction * 100).roundToInt()}%", color = SearchMuted,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        seats.forEach { count ->
+            if (count == null) Text("정보 없음", color = SearchMuted, style = MaterialTheme.typography.bodySmall)
+            else SeatBadge(count)
+        }
+    }
+}
 
 // Leave the stop names in place and reserve the left side of the rail for buses.
 internal val routeLineX = railWidth - 16.dp
@@ -377,6 +418,7 @@ private fun BusMarkers(
     stops: List<TransitStopCandidate>,
     heights: IntArray,
     markers: Map<RoutePoint, RouteMarker>,
+    seatsInRows: Set<RoutePoint>,
     colors: RouteBadgeColors,
     modifier: Modifier,
 ) {
@@ -392,7 +434,16 @@ private fun BusMarkers(
                     val end = stops[point.index + 1].displayName
                     "${start}에서 $end 방면, 구간 약 ${(point.fraction * 100).roundToInt()}% 지점"
                 }
-                BusBadge(layouts[i], location, colors)
+                val seats = marker.remainingSeats.singleOrNull()?.takeUnless { point in seatsInRows }
+                val description = "버스 ${marker.count}대, $location" + (seats?.let { ", 잔여 ${it}석" } ?: "")
+                Column(
+                    Modifier.clearAndSetSemantics { contentDescription = description },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(seatGap),
+                ) {
+                    BusBadge(layouts[i], colors)
+                    if (seats != null) SeatBadge(seats, compact = true)
+                }
             }
         },
     ) { measurables, constraints ->
@@ -404,7 +455,9 @@ private fun BusMarkers(
             badges.forEachIndexed { i, badge ->
                 val y = points[i].centerY(visible, heights) ?: return@forEachIndexed
                 val layout = layouts[i]
-                badge.place(layout.left.roundToPx(), (y - badge.height / 2f).roundToInt(), zIndex = layout.zIndex)
+                // Anchor the icon, not the combined height of the icon and seat count.
+                val x = layout.left.roundToPx() + (layout.width.roundToPx() - badge.width) / 2
+                badge.place(x, (y - busIconHeight.roundToPx() / 2f).roundToInt(), zIndex = layout.zIndex)
             }
         }
     }
@@ -413,15 +466,13 @@ private fun BusMarkers(
 @Composable
 private fun BusBadge(
     layout: BusBadgeLayout,
-    location: String,
     colors: RouteBadgeColors,
 ) {
     val shape = RoundedCornerShape(7.dp)
     Box(
-        Modifier.size(layout.width, 24.dp)
+        Modifier.size(layout.width, busIconHeight)
             .background(colors.container, shape)
-            .border(1.dp, Color.White, shape)
-            .clearAndSetSemantics { contentDescription = "버스 ${layout.count}대, $location" },
+            .border(1.dp, Color.White, shape),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.absoluteOffset(x = layout.width / 2 - 1.dp).size(7.dp).rotate(45f).background(colors.container))

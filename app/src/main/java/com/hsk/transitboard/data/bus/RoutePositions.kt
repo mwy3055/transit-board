@@ -12,7 +12,11 @@ internal fun List<TransitStopCandidate>.inRouteOrder(): List<TransitStopCandidat
 // This is also the grouping key. Preserve full precision until screen placement.
 internal data class RoutePoint(val index: Int, val fraction: Double = 0.0)
 
-internal data class RouteMarker(val count: Int, val atStop: Boolean?)
+internal data class RouteMarker(val remainingSeats: List<Int?>, val atStop: Boolean?) {
+    constructor(count: Int, atStop: Boolean?) : this(List(count) { null }, atStop)
+
+    val count: Int get() = remainingSeats.size
+}
 
 internal fun List<TransitStopCandidate>.routeMarkers(
     positions: List<RouteBusPosition>,
@@ -26,7 +30,7 @@ internal fun List<TransitStopCandidate>.routeMarkers(
         val point = routePoint(index, position)
         val old = markers[point]
         markers[point] = RouteMarker(
-            count = (old?.count ?: 0) + 1,
+            remainingSeats = old?.remainingSeats.orEmpty() + position.remainingSeats,
             atStop = if (old == null || old.atStop == position.atStop) position.atStop else null,
         )
     }

@@ -148,6 +148,7 @@ class GbisBusStopDataStore(
                 vehicleId = it.vehicleId ?: it.plateNumber,
                 stopId = it.stationId,
                 vehicleLocation = geoCoordinateOrNull(it.latitude, it.longitude),
+                remainingSeats = it.remainingSeats,
             )
         }
 
@@ -171,6 +172,7 @@ class GbisBusStopDataStore(
                 plateNumber = item.gbisText("plateNo") ?: item.gbisText("plateNum"),
                 latitude = item.double("gpsY") ?: item.double("y"),
                 longitude = item.double("gpsX") ?: item.double("x"),
+                remainingSeats = item.int("remainSeatCnt")?.takeIf { it >= 0 },
             )
         }
 
@@ -229,6 +231,7 @@ class GbisBusStopDataStore(
             longitude = longitude,
             routeType = null,
             viaTurnaround = stationOrder > targetStopOrder,
+            remainingSeats = remainingSeats,
         )
     }
 
@@ -257,6 +260,7 @@ class GbisBusStopDataStore(
         val plateNumber: String?,
         val latitude: Double?,
         val longitude: Double?,
+        val remainingSeats: Int?,
     )
 
     companion object {
