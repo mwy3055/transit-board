@@ -685,13 +685,54 @@ def publish_pr(branch, request, pr):
     return actual["html_url"]
 
 
-def queue_event(issue, event):
-    latest = None
+def queue_history(issue):
+    changes = []
+    invalidated = False
     for item in pages(f"issues/{issue}/events"):
+        if item["event"] in ("closed", "reopened", "renamed", "transferred"):
+            invalidated = True
+        if item["event"] in ("labeled", "unlabeled") and item["label"]["name"] in STATES:
+            changes.append(item)
+    return changes, invalidated
+
+
+def unchanged_owner_issue(number):
+    # Label changes and comments also change updated_at. Check the body edit
+    # timestamp separately from title changes in the issue event history.
+    query = """query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) {
+        owner { id login }
+        issue(number: $number) {
+          author { ... on User { id login } }
+          lastEditedAt
+        }
+      }
+    }"""
+    variables = {"owner": OWNER, "name": REPO.split("/")[1], "number": number}
+    result = api("graphql", "POST", {"query": query, "variables": variables})
+    require(not result.get("errors"), "Could not verify the original issue")
+    repository = result["data"]["repository"]
+    owner, issue = repository["owner"], repository["issue"]
+    return bool(
+        owner["id"] and owner["login"] == OWNER and issue
+        and issue["author"] == owner and issue["lastEditedAt"] is None
+    )
+
+
+def queue_event(issue, event):
+    changes, invalidated = queue_history(issue)
+    latest = None
+    for item in changes:
         if item["event"] == "labeled" and item["label"]["name"] == "codex:queued":
             latest = item
     require(latest and latest["id"] == event, "Stale or missing queue event")
     actor = latest["actor"]
+    if bot(actor):
+        require(
+            changes[0]["id"] == event and not invalidated and unchanged_owner_issue(issue),
+            "Automatic approval no longer valid. Ask a maintainer to requeue the issue.",
+        )
+        return latest
     require(actor and actor["type"] == "User", "Missing human queue approval")
     if actor["login"] != OWNER:
         access = repo("collaborators/" + quote(actor["login"], safe="") + "/permission")
@@ -728,6 +769,8 @@ def read_claim(body, issue, event):
 def claim_context(request):
     issue, event, op = request["issue"], request["event"], request["op"]
     latest = queue_event(issue, event)
+    if op == "claim" and "pr" in request:
+        require(not bot(latest["actor"]), "PR rechecks require a human requeue")
     states = issue_state(issue)
     key = f"issue={issue} event={event}"
     claim_marker = f"<!-- issue-worker:claim {key} -->"
@@ -819,18 +862,75 @@ def publish(request):
     return url
 
 
-def apply():
+def owner_event(name):
     env = os.environ
     require(
         env["GITHUB_REPOSITORY"] == REPO
         and env["GITHUB_REF"] == "refs/heads/main"
-        and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+        and env["GITHUB_EVENT_NAME"] == name
         and env["GITHUB_RUN_ATTEMPT"] == "1"
         and env["GITHUB_ACTOR_ID"] == env["GITHUB_REPOSITORY_OWNER_ID"]
         and env["GITHUB_TRIGGERING_ACTOR"] == OWNER,
-        "Not an owner dispatch from main",
+        "Expected the original owner event on main",
     )
-    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
+    return json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
+
+
+def queue_opened():
+    """Only the issues.opened workflow may add the first queue label."""
+    event = owner_event("issues")
+    env = os.environ
+    opened = event["issue"]
+    number = opened["number"]
+
+    def is_owner(user):
+        return (
+            user["type"] == "User" and user["login"] == OWNER
+            and str(user["id"]) == env["GITHUB_REPOSITORY_OWNER_ID"]
+        )
+
+    require(
+        event["action"] == "opened" and event["repository"]["full_name"] == REPO
+        and str(event["repository"]["id"]) == env["GITHUB_REPOSITORY_ID"]
+        and is_owner(event["sender"]) and is_owner(opened["user"])
+        and type(number) is int and number > 0 and "pull_request" not in opened,
+        "Expected a new issue opened by the repository owner",
+    )
+    check_token()
+    require(repo("branches/main")["commit"]["sha"] == env["GITHUB_SHA"], "Stale publisher revision")
+    changes, invalidated = queue_history(number)
+    if changes or invalidated or not unchanged_owner_issue(number):
+        return "Skipped an existing or changed issue"
+    label = "codex:queued"
+    require(repo(f"labels/{quote(label)}")["name"] == label, "Missing queue label")
+    current = repo(f"issues/{number}")
+    require(
+        current["id"] == opened["id"] and current["number"] == number
+        and "pull_request" not in current and is_owner(current["user"]),
+        "Opened issue identity changed",
+    )
+    for issue in (opened, current):
+        classified = any(value["name"] in STATES for value in issue["labels"])
+        if issue["state"] != "open" or issue["locked"] or classified:
+            return "Skipped a closed, locked or already classified issue"
+    if current["title"] != opened["title"] or (current["body"] or "") != (opened["body"] or ""):
+        return "Skipped a changed issue"
+
+    # POST adds a single label without replacing unrelated labels.
+    repo(f"issues/{number}/labels", "POST", labels=[label])
+    changes, invalidated = queue_history(number)
+    require(
+        len(changes) == 1 and not invalidated and changes[0]["event"] == "labeled"
+        and changes[0]["label"]["name"] == label and bot(changes[0]["actor"])
+        and issue_state(number) == {label},
+        "Could not verify the initial bot queue event. Inspect the issue before taking further action.",
+    )
+    return f"Queued issue #{number}"
+
+
+def apply():
+    env = os.environ
+    event = owner_event("workflow_dispatch")
     request = json.loads(event["inputs"]["request"])
     check_token()
     require(
@@ -945,6 +1045,9 @@ def dispatch(request, plan=False, apk=None):
 
 
 def main():
+    if sys.argv[1:] == ["--queue-opened"]:
+        print(queue_opened())
+        return
     if sys.argv[1:] == ["--apply"]:
         apply()
         return
