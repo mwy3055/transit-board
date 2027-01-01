@@ -865,12 +865,8 @@ private fun RouteArrivalRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            SeatBadgeRow {
                 Text(
-                    modifier = Modifier.weight(1f, fill = false),
                     text = routePrimaryText(
                         firstBus = firstBus,
                         failedArrival = failedArrival,
@@ -890,16 +886,20 @@ private fun RouteArrivalRow(
                 if (firstBus?.viaTurnaround == true) {
                     TurnaroundPill()
                 }
+                firstBus?.remainingSeats?.let { SeatBadge(it) }
             }
 
             secondBus?.let { bus ->
-                Text(
-                    text = "다음 ${bus.secondaryMessage()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                SeatBadgeRow {
+                    Text(
+                        text = "다음 ${bus.secondaryMessage()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    bus.remainingSeats?.let { SeatBadge(it) }
+                }
             }
 
             failedArrival?.let { failed ->
@@ -1019,10 +1019,12 @@ private fun routePrimaryText(
     }
 
 private fun ApproachingBus.primaryMessage(): String =
-    if (viaTurnaround) {
-        "${stopsAway}정류장 후 도착"
-    } else {
-        arrivalMessage ?: "도착 메시지 없음"
+    when {
+        viaTurnaround -> "${stopsAway}정류장 후 도착"
+        arrivalMessage != null -> arrivalMessage
+        remainingSeats == null -> "도착 메시지 없음"
+        stopsAway == 0 -> "곧 도착"
+        else -> "${stopsAway}정류장 후"
     }
 
 private fun ApproachingBus.secondaryMessage(): String =

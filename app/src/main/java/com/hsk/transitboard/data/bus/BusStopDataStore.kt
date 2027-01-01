@@ -107,6 +107,8 @@ data class ApproachingBus(
     val arrivalMessage: String? = null,
     val estimatedArrivalSeconds: Int? = null,
     val viaTurnaround: Boolean = false,
+    // Zero means full. A missing reading must not be shown as zero.
+    val remainingSeats: Int? = null,
 ) {
     init {
         require(currentStopId.isNotBlank()) { "currentStopId must not be blank." }

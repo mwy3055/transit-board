@@ -213,6 +213,7 @@ class SeoulBusStopDataStore(
             routeType = text("routeType"),
             arrivalMessage = arrivalMessage,
             estimatedArrivalSeconds = estimatedArrivalSeconds,
+            remainingSeats = seoulRemainingSeats(index),
         )
     }
 
@@ -259,6 +260,7 @@ class SeoulBusStopDataStore(
             longitude = null,
             routeType = text("routeType"),
             viaTurnaround = true,
+            remainingSeats = seoulRemainingSeats(index),
         )
     }
 
@@ -267,13 +269,6 @@ class SeoulBusStopDataStore(
             ?.takeIf(String::isNotBlank)
             ?.let { "vehicle:$it" }
             ?: "position:$currentStopOrder:${currentStopName.orEmpty()}"
-
-    private fun Element.text(tagName: String): String? =
-        getElementsByTagName(tagName)
-            .item(0)
-            ?.textContent
-            ?.trim()
-            ?.takeIf(String::isNotBlank)
 
     private fun Element.int(tagName: String): Int? =
         text(tagName)?.toIntOrNull()
