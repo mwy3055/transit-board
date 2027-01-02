@@ -234,7 +234,7 @@ def publish_commit(branch, request, base):
     if request["op"] == "direct-commit":
         direct_target(request)
     else:
-        queue_event(request["issue"], request["event"])
+        queue_event(request["issue"], request["event"], request)
         require(issue_state(request["issue"]) == {"codex:running"}, "Queue state changed")
     require(branch_head(branch) == current, "Branch moved during publication")
     if current:
@@ -331,7 +331,9 @@ def prepare_request(request):
         require("issue" in request and "event" in request, "Expected queue issue and event")
     for field in ("issue", "event", "pr"):
         if field in request:
-            require(type(request[field]) is int and request[field] > 0, "Invalid issue, event or PR number")
+            value = request[field]
+            require(type(value) is int and (value != 0 if field == "event" else value > 0),
+                    "Invalid issue, event or PR number")
     require(oid(request["main"]), "Invalid main SHA")
     needs_head = op in ("pr", "review", "no-change", "commit", "direct-commit", "direct-pr")
     if needs_head or "pr" in request or "head" in request:
@@ -719,7 +721,84 @@ def unchanged_owner_issue(number):
     )
 
 
-def queue_event(issue, event):
+def review_requests(pr, head):
+    """GitHub returns reviews in chronological order. Comments do not revoke votes."""
+    latest = {}
+    for review in pages(f"pulls/{pr}/reviews"):
+        user = review["user"]
+        if user and user["type"] == "User" and review["state"] in (
+            "APPROVED", "CHANGES_REQUESTED", "DISMISSED"
+        ):
+            latest[user["id"]] = review
+    for review in latest.values():
+        if review["state"] != "CHANGES_REQUESTED" or review["commit_id"] != head:
+            continue
+        login = review["user"]["login"]
+        if login != OWNER:
+            access = repo("collaborators/" + quote(login, safe="") + "/permission")
+            if access["permission"] not in ("admin", "maintain", "write"):
+                continue
+        yield review
+
+
+def pending_changes():
+    candidates = []
+    for pr in pages("pulls"):
+        branch = pr["head"]["ref"]
+        match = re.fullmatch(r"codex/issue-([1-9][0-9]*)", branch)
+        if not match or not bot(pr["user"]) or pr["draft"] or pr["base"]["ref"] != "main":
+            continue
+        issue = int(match[1])
+        if (pr["head"]["repo"] or {}).get("full_name") != REPO or not links_issue(pr["body"], issue):
+            continue
+        number, head = pr["number"], pr["head"]["sha"]
+        for review in review_requests(number, head):
+            event = -review["id"]
+            if find_comment(issue, f"<!-- issue-worker:claim issue={issue} event={event} -->"):
+                continue  # Reconcile unfinished claims separately before choosing work.
+            item = repo(f"issues/{issue}")
+            states = STATES.intersection(label["name"] for label in item["labels"])
+            if item["state"] != "open" or "pull_request" in item or states != {"codex:review"}:
+                continue
+            candidates.append(dict(issue=issue, pr=number, head=head, event=event,
+                                   submitted_at=review["submitted_at"]))
+    return sorted(candidates, key=lambda r: (r["submitted_at"], r["pr"], -r["event"]))
+
+
+def review_event(issue, event, request):
+    # Negative IDs keep review approvals distinct from issue label events.
+    key = f"issue={issue} event={event}"
+    claim = find_comment(issue, f"<!-- issue-worker:claim {key} -->")
+    if claim:
+        _, _, number, head = read_claim(claim["body"], issue, event)
+    else:
+        require(request["op"] == "claim" and "pr" in request, "Expected a review claim")
+        number, head = request["pr"], request["head"]
+    require(number and head and request.get("pr", number) == number, "Review PR changed")
+    branch = f"codex/issue-{issue}"
+    current = head if request["op"] == "claim" else branch_head(branch)
+    pr = current_pr(issue, branch, dict(op="claim", pr=number, head=current))
+    if current != head:
+        commit = repo(f"commits/{current}")
+        require(bot(commit["author"]) and bot(commit["committer"])
+                and [p["sha"] for p in commit["parents"]] == [head],
+                "Unexpected revision after review")
+    require(bot(pr["user"]) and not pr["draft"], "Expected a ready worker PR")
+    review = next((r for r in review_requests(number, head) if r["id"] == -event), None)
+    require(review, "Stale or unauthorized change request")
+    changes, _ = queue_history(issue)
+    require(not any(c["created_at"] >= review["submitted_at"] and
+                    (c["label"]["name"] in ("codex:queued", "codex:blocked", "codex:done")
+                     or not bot(c["actor"])) for c in changes), "Queue changed since review")
+    for op, target in (("review", issue), ("no-change", number), ("block", issue)):
+        if find_comment(target, f"<!-- issue-worker:{op} {key} -->"):
+            require(request["op"] == op, "Review already processed")
+    return {"actor": review["user"], "created_at": review["submitted_at"]}
+
+
+def queue_event(issue, event, request=None):
+    if event < 0:
+        return review_event(issue, event, request)
     changes, invalidated = queue_history(issue)
     latest = None
     for item in changes:
@@ -768,7 +847,7 @@ def read_claim(body, issue, event):
 
 def claim_context(request):
     issue, event, op = request["issue"], request["event"], request["op"]
-    latest = queue_event(issue, event)
+    latest = queue_event(issue, event, request)
     if op == "claim" and "pr" in request:
         require(not bot(latest["actor"]), "PR rechecks require a human requeue")
     states = issue_state(issue)
@@ -803,11 +882,12 @@ def publish(request):
     latest, states, claim, base = claim_context(request)
     key = f"issue={issue} event={event}"
     if op == "claim":
+        source_state = "codex:review" if event < 0 else "codex:queued"
         require(
-            states in ({"codex:queued"}, {"codex:queued", "codex:running"}, {"codex:running"}),
+            states in ({source_state}, {source_state, "codex:running"}, {"codex:running"}),
             "Issue is not queued",
         )
-        require(claim or states == {"codex:queued"}, "Another worker owns this issue")
+        require(claim or states == {source_state}, "Another worker owns this issue")
         pr = current_pr(issue, branch, request)
         source = f"id={request['claim_id']} base={base}"
         if pr:
@@ -822,8 +902,8 @@ def publish(request):
         else:
             body = f"{details}\n\n<!-- issue-worker:source {source} -->"
             url = comment_once(issue, f"<!-- issue-worker:claim {key} -->", body)
-        if "codex:queued" in states:
-            transition(issue, "codex:queued", "codex:running")
+        if source_state in states:
+            transition(issue, source_state, "codex:running")
         return url
 
     target = {"block": "codex:blocked", "review": "codex:review", "no-change": "codex:review"}.get(op)
@@ -855,7 +935,7 @@ def publish(request):
         require(find_comment(number, marker), "State changed before this operation")
     url = comment_once(number, marker, body)
     if target and "codex:running" in states:
-        queue_event(issue, event)
+        queue_event(issue, event, request)
         if op != "block":
             require(not current_pr(issue, branch, request)["draft"], "PR returned to draft")
         transition(issue, "codex:running", target)
@@ -1045,6 +1125,9 @@ def dispatch(request, plan=False, apk=None):
 
 
 def main():
+    if sys.argv[1:] == ["--pending-changes"]:
+        print(json.dumps(pending_changes()))
+        return
     if sys.argv[1:] == ["--queue-opened"]:
         print(queue_opened())
         return
