@@ -78,6 +78,10 @@ class PublisherTests(unittest.TestCase):
         path = path.removeprefix("repos/mwy3055/transit-board/")
         if method != "GET":
             self.changes.append((method, path))
+        if path == "pulls?per_page=100&page=1":
+            return [self.pr]
+        if path == "collaborators/reader/permission":
+            return {"permission": "read"}
         if path == "branches/main":
             return {"commit": {"sha": MAIN}}
         if path.startswith("issues/7/events?per_page=100&page="):
@@ -171,6 +175,59 @@ class PublisherTests(unittest.TestCase):
             self.pr["requested_reviewers"].append(OWNER)
             return self.pr
         self.fail(f"Unexpected API call {method} {path}")
+
+    def requested(self):
+        self.existing_pr(BOT)
+        self.labels = {"codex:review", "priority:low"}
+        self.reviews = [dict(user=OWNER, commit_id=MAIN, state="CHANGES_REQUESTED",
+                             id=97, submitted_at="2026-02-11T00:00:00Z")]
+        return dict(CLAIM, event=-97, pr=11, head=MAIN)
+
+    def test_review_claim_and_no_change_are_not_repeated(self):
+        claim = self.requested()
+        self.reviews = [{"user": None}] * 100 + self.reviews + [dict(user=OWNER, state="COMMENTED")]
+        self.assertEqual(worker.pending_changes()[0]["event"], -97)
+        worker.publish(claim)
+        self.assertEqual(self.labels, {"codex:running", "priority:low"})
+        worker.publish(dict(REVIEW, op="no-change", head=MAIN, event=-97, body="확인 완료"))
+        self.assertEqual(self.labels, {"codex:review", "priority:low"})
+        self.assertEqual(worker.pending_changes(), [])
+        with self.assertRaises(ValueError):
+            worker.publish(claim)
+
+    def test_review_commit_and_handoff(self):
+        worker.publish(self.requested())
+        worker.publish(dict(COMMIT, pr=11, event=-97))
+        worker.publish(dict(REVIEW, event=-97))
+        self.assertEqual(self.labels, {"codex:review", "priority:low"})
+        self.assertEqual(self.pr["requested_reviewers"], [OWNER])
+        self.assertEqual(worker.pending_changes(), [])
+
+    def test_revoked_stale_or_untrusted_review(self):
+        for change in (dict(state="APPROVED"), dict(state="DISMISSED"), dict(commit_id=HEAD),
+                       dict(user=BOT), dict(user=dict(OWNER, login="reader"))):
+            claim = self.requested()
+            self.reviews.append(dict(self.reviews[0], **change))
+            if "user" in change:
+                self.reviews.pop(0)
+            self.assertEqual(worker.pending_changes(), [])
+            with self.assertRaises(ValueError):
+                worker.publish(claim)
+            self.assertFalse(self.changes)
+
+    def test_review_refuses_wrong_target_or_state(self):
+        claim = self.requested()
+        for field, value in (("draft", True), ("user", OWNER), ("body", "Closes #8")):
+            self.existing_pr(BOT)
+            self.pr[field] = value
+            self.assertEqual(worker.pending_changes(), [])
+            with self.assertRaises(ValueError):
+                worker.publish(claim)
+        self.existing_pr(BOT)
+        self.labels = {"codex:blocked"}
+        with self.assertRaises(ValueError):
+            worker.publish(claim)
+        self.assertFalse(self.changes)
 
     def existing_pr(self, author=OWNER, sha=MAIN):
         self.head = sha
